@@ -5,6 +5,7 @@
 //! ```text
 //! summary.json                  what ran, what was skipped, errors, unmounted volumes, gaps
 //! manifest.json                 every component and version, and the sha256 of every file above
+//! <source>/inventory.jsonl      every entry of the source, once, in walk order, with its format
 //! <source>/timeline.jsonl       one line per record, with its provenance id and confidence
 //! <source>/provenance.json      the provenance side table those ids index into
 //! <source>/findings.jsonl       findings: analyzers, anomaly tallies, parser failures, hive integrity
@@ -114,6 +115,42 @@ pub struct SourceSummary {
     pub errors_total: u64,
     /// Every error by kind (`NotFound`, `Corrupt`, `Io`, ...).
     pub errors_by_kind: std::collections::BTreeMap<String, u64>,
+    /// What the source's inventory listed.
+    pub inventory: InventorySummary,
+}
+
+/// Counts of a source's inventory (`inventory.jsonl`).
+#[derive(Debug, Default, Serialize)]
+pub struct InventorySummary {
+    pub files: u64,
+    pub directories: u64,
+    pub symlinks: u64,
+    /// Files a format factory claims.
+    pub probed: u64,
+    /// Entries or subtrees that could not be read.
+    pub errors: u64,
+}
+
+/// Lists `source` once into `<dir>/inventory.jsonl` and returns it for the parsers to locate
+/// their artifacts against, instead of each walking the source (forensic-rs ADR-0008).
+fn inventory(
+    source: &EvidenceSource,
+    resolver: &MountResolver,
+    dir: &Path,
+) -> ForensicResult<(Arc<dyn forensic_rs::inventory::Inventory>, InventorySummary)> {
+    let mut writer =
+        crate::store::inventory::JsonlInventoryWriter::create(&dir.join("inventory.jsonl"))?;
+    let stats = forensic_rs::inventory::InventoryBuilder::new()
+        .probe_with(resolver)
+        .build(&source.vfs, &mut writer)?;
+    let summary = InventorySummary {
+        files: stats.files,
+        directories: stats.directories,
+        symlinks: stats.symlinks,
+        probed: stats.probed,
+        errors: stats.errors,
+    };
+    Ok((Arc::new(writer.into_inventory()), summary))
 }
 
 fn by_kind(
@@ -283,7 +320,8 @@ fn run_serial(
     store: ProvenanceStore,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let registry = catalog.parser_registry()?;
-    let sources = source.sources(resolver);
+    let (inventory, inventory_summary) = inventory(source, resolver, dir)?;
+    let sources = source.sources(resolver).with_inventory(inventory);
     let extra_findings: Vec<Finding> = no_catalog_finding(registry.descriptors(), &sources)
         .into_iter()
         .collect();
@@ -336,6 +374,7 @@ fn run_serial(
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
+        inventory: inventory_summary,
     };
     Ok((summary, components))
 }
@@ -350,7 +389,8 @@ fn run_parallel(
     dir: &Path,
     store: ProvenanceStore,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
-    let sources = source.sources(resolver);
+    let (inventory, inventory_summary) = inventory(source, resolver, dir)?;
+    let sources = source.sources(resolver).with_inventory(inventory);
     let extra_findings: Vec<Finding> =
         no_catalog_finding(catalog.parsers().map(|(_, p)| p.descriptor()), &sources)
             .into_iter()
@@ -423,6 +463,7 @@ fn run_parallel(
             .collect(),
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
+        inventory: inventory_summary,
     };
     Ok((summary, components))
 }

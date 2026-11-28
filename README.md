@@ -19,6 +19,7 @@ one source per volume: FileSystem + Registry (frnsc-hive, from the hives on that
 parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   ▼
 <out>/summary.json
+<out>/<NN-source>/inventory.jsonl  every entry of the source, once, with its probed format
 <out>/<NN-source>/timeline.jsonl   records + provenance id + confidence
 <out>/<NN-source>/provenance.json  provenance side table
 <out>/<NN-source>/findings.jsonl   analyzer findings, anomaly tallies, parser and hive errors

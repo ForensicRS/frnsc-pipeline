@@ -90,6 +90,16 @@ fn same_evidence_in_two_places_gives_byte_identical_manifests() {
     assert!(outputs
         .values()
         .all(|h| h.as_str().unwrap().starts_with("sha256:")));
+    // The source was listed once, and the Security log is in that list.
+    let inventory_name = outputs
+        .keys()
+        .find(|k| k.ends_with("/inventory.jsonl"))
+        .expect("an inventory.jsonl per source");
+    let inventory = std::fs::read_to_string(out_a.path().join(inventory_name)).unwrap();
+    assert!(
+        inventory.lines().any(|l| l.contains("Security.evtx")),
+        "{inventory}"
+    );
 
     // No host path anywhere in what was written.
     let place = place_a.path().to_string_lossy().into_owned();
