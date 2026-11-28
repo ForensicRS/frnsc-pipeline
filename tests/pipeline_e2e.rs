@@ -26,6 +26,7 @@ fn disk() -> Evidence {
 fn opts(dir: &std::path::Path, parallel: bool) -> RunOptions {
     RunOptions {
         out_dir: dir.to_path_buf(),
+        work_dir: None,
         host: "TEST-HOST".into(),
         parallel,
         workers: Some(2),

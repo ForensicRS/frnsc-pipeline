@@ -30,6 +30,10 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   an identical `manifest.json`, wherever the evidence sits on disk: no host path is written.
   Two runs reproduce each other when their manifests are equal. A parallel run's manifest says
   `"reproducible": false`.
+- **Memory does not grow with the evidence** (forensic-rs ADR-0008). Provenance is kept in files
+  under `--work-dir` (default `<out>/.work`, never inside the evidence, removed after a
+  successful run) and read back through a bounded cache; run errors are a bounded sample plus
+  counts by kind (`errors_total`, `errors_by_kind` in `summary.json`).
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

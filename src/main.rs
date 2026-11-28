@@ -41,6 +41,10 @@ enum Command {
         parallel: bool,
         #[arg(long)]
         workers: Option<usize>,
+        /// Scratch directory for file-backed stores (default: <out>/.work). Never inside the
+        /// evidence; removed after a successful run.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
     },
     /// List every crate the pipeline uses: parsers, formats, backends and gaps.
     Catalog {
@@ -199,7 +203,17 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             acquisition,
             parallel,
             workers,
+            work_dir,
         } => {
+            let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
+            if is_inside(&scratch, &input) {
+                eprintln!(
+                    "the work directory {} is inside the evidence {}: choose another",
+                    scratch.display(),
+                    input.display()
+                );
+                return Ok(ExitCode::FAILURE);
+            }
             let ev = evidence::open(&input, &catalog, acquisition.map(Into::into))?;
             for u in &ev.unmounted {
                 eprintln!("not mounted: {}: {}", u.label, u.reason);
@@ -213,6 +227,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                 &catalog,
                 &RunOptions {
                     out_dir: out.clone(),
+                    work_dir,
                     host,
                     parallel,
                     workers,
@@ -276,5 +291,29 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+    }
+}
+
+/// Whether `path` is `root` or below it, comparing absolute paths (the deepest existing
+/// ancestor is canonicalized, so a path not created yet still compares).
+fn is_inside(path: &std::path::Path, root: &std::path::Path) -> bool {
+    fn absolute(p: &std::path::Path) -> Option<PathBuf> {
+        let mut existing = p;
+        let mut rest = Vec::new();
+        loop {
+            if let Ok(canonical) = std::fs::canonicalize(existing) {
+                return Some(
+                    rest.iter()
+                        .rev()
+                        .fold(canonical, |acc, part| acc.join(part)),
+                );
+            }
+            rest.push(existing.file_name()?.to_os_string());
+            existing = existing.parent()?;
+        }
+    }
+    match (absolute(path), absolute(root)) {
+        (Some(path), Some(root)) => path.starts_with(root),
+        _ => false,
     }
 }

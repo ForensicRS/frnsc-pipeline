@@ -32,6 +32,7 @@ fn run_into(evidence_dir: &Path, out: &Path) -> serde_json::Value {
         &catalog,
         &RunOptions {
             out_dir: out.to_path_buf(),
+            work_dir: None,
             host: "TEST-HOST".into(),
             parallel: false,
             workers: None,
@@ -64,6 +65,13 @@ fn same_evidence_in_two_places_gives_byte_identical_manifests() {
     );
 
     assert_eq!(manifest["reproducible"], true);
+    // The run's scratch space is gone and is no output of it.
+    assert!(!out_a.path().join(".work").exists());
+    assert!(!manifest["outputs"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .any(|k| k.contains(".work")));
     assert_eq!(manifest["kb_commit"], frnsc_artifacts::KB_COMMIT);
     let components = manifest["components"].as_array().unwrap();
     assert!(

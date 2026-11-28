@@ -11,6 +11,8 @@
 //!   reported as a pass/fail matrix.
 //! * [`manifest`]: `manifest.json`, the components a run used and the sha256 of every file it
 //!   wrote, so two runs can be checked to reproduce each other ([`digest`] provides the sha256).
+//! * [`store`]: file-backed stores in the run's work directory, so provenance does not stay
+//!   resident (forensic-rs ADR-0008).
 //! * [`skip`]: why a parser did not run — recomputes the reason `can_parse`'s bare `bool`
 //!   collapses, shared by [`run`] and [`readiness`].
 
@@ -25,3 +27,4 @@ pub mod manifest;
 pub mod readiness;
 pub mod run;
 pub mod skip;
+pub mod store;

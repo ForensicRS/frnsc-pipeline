@@ -37,6 +37,52 @@ pub struct RunOptions {
     pub host: String,
     pub parallel: bool,
     pub workers: Option<usize>,
+    /// Where file-backed stores spill during the run (forensic-rs ADR-0008). `None`:
+    /// `<out_dir>/.work`. The run works in its own subdirectory there and removes it when it
+    /// succeeds; nothing in it is part of the output.
+    pub work_dir: Option<PathBuf>,
+}
+
+/// The run's scratch space: a subdirectory of the work directory, one shared read cache, and
+/// a file-backed provenance store per source.
+struct WorkDir {
+    root: PathBuf,
+    run: PathBuf,
+    cache: std::sync::Arc<forensic_rs::core::cache::BlockCache>,
+}
+
+impl WorkDir {
+    fn open(opts: &RunOptions) -> ForensicResult<Self> {
+        let root = opts
+            .work_dir
+            .clone()
+            .unwrap_or_else(|| opts.out_dir.join(".work"));
+        let run = root.join(format!("run-{}", std::process::id()));
+        if run.exists() {
+            fs::remove_dir_all(&run)?;
+        }
+        fs::create_dir_all(&run)?;
+        Ok(Self {
+            root,
+            run,
+            cache: forensic_rs::core::cache::BlockCache::with_limits(&Limits::default()),
+        })
+    }
+
+    /// A provenance store for the source written to `dir_name`, kept in files.
+    fn provenance_store(&self, dir_name: &str) -> ForensicResult<ProvenanceStore> {
+        let dir = self.run.join(dir_name);
+        fs::create_dir_all(&dir)?;
+        let backend = crate::store::provenance::FileProvenanceBackend::create(&dir, &self.cache)?;
+        Ok(ProvenanceStore::with_backend(Box::new(backend)))
+    }
+
+    /// Removes the run's subdirectory, and the work directory itself when that leaves it empty.
+    fn finish(self) -> ForensicResult<()> {
+        fs::remove_dir_all(&self.run)?;
+        let _ = fs::remove_dir(&self.root);
+        Ok(())
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -61,7 +107,22 @@ pub struct SourceSummary {
     pub parsers_skipped: Vec<SkippedParser>,
     pub records: u64,
     pub findings: u64,
+    /// The first errors in full (forensic-rs keeps a bounded sample; every error is also a
+    /// finding in `findings.jsonl`).
     pub errors: Vec<String>,
+    /// Every error, kept or not.
+    pub errors_total: u64,
+    /// Every error by kind (`NotFound`, `Corrupt`, `Io`, ...).
+    pub errors_by_kind: std::collections::BTreeMap<String, u64>,
+}
+
+fn by_kind(
+    counts: &std::collections::BTreeMap<ErrorKind, u64>,
+) -> std::collections::BTreeMap<String, u64> {
+    counts
+        .iter()
+        .map(|(kind, n)| (format!("{kind:?}"), *n))
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -95,6 +156,7 @@ pub fn run(
 ) -> ForensicResult<RunSummary> {
     fs::create_dir_all(&opts.out_dir)?;
     let resolver = Arc::new(catalog.resolver(None));
+    let work = WorkDir::open(opts)?;
     // Every format factory the evidence layer or a parser could have mounted with.
     let mut components: BTreeSet<ComponentRef> = resolver.components();
     let mut sources = Vec::with_capacity(evidence.sources.len());
@@ -102,10 +164,11 @@ pub fn run(
         let dir_name = format!("{index:02}-{}", slug(&source.label));
         let dir = opts.out_dir.join(&dir_name);
         fs::create_dir_all(&dir)?;
+        let store = work.provenance_store(&dir_name)?;
         let (mut summary, used) = if opts.parallel {
-            run_parallel(source, catalog, &resolver, opts, &dir)?
+            run_parallel(source, catalog, &resolver, opts, &dir, store)?
         } else {
-            run_serial(source, catalog, &resolver, opts, &dir)?
+            run_serial(source, catalog, &resolver, opts, &dir, store)?
         };
         summary.dir = dir_name;
         components.extend(used);
@@ -127,6 +190,7 @@ pub fn run(
     w.write_all(b"\n")?;
     w.flush()?;
     drop(w);
+    work.finish()?;
     // Last: it hashes everything written above.
     RunManifest::build(&opts.out_dir, catalog, mode, components)?.write(&opts.out_dir)?;
     Ok(summary)
@@ -206,8 +270,8 @@ fn no_catalog_finding<'a>(
     )
 }
 
-fn context(opts: &RunOptions) -> TriageContext {
-    TriageContext::new(opts.host.clone(), "default")
+fn context(opts: &RunOptions, store: ProvenanceStore) -> TriageContext {
+    TriageContext::new(opts.host.clone(), "default").with_provenance_store(store)
 }
 
 fn run_serial(
@@ -216,6 +280,7 @@ fn run_serial(
     resolver: &Arc<MountResolver>,
     opts: &RunOptions,
     dir: &Path,
+    store: ProvenanceStore,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let registry = catalog.parser_registry()?;
     let sources = source.sources(resolver);
@@ -223,7 +288,7 @@ fn run_serial(
         .into_iter()
         .collect();
     let out = outputs(dir, source, &extra_findings)?;
-    let ctx = context(opts);
+    let ctx = context(opts, store);
     let store = ctx.provenance_store();
     let mut pipeline = TriagePipeline::builder()
         .context(ctx)
@@ -269,6 +334,8 @@ fn run_serial(
             + source.findings.len() as u64
             + extra_findings.len() as u64,
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
+        errors_total: result.errors.total(),
+        errors_by_kind: by_kind(result.errors.by_kind()),
     };
     Ok((summary, components))
 }
@@ -281,6 +348,7 @@ fn run_parallel(
     resolver: &Arc<MountResolver>,
     opts: &RunOptions,
     dir: &Path,
+    store: ProvenanceStore,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let sources = source.sources(resolver);
     let extra_findings: Vec<Finding> =
@@ -288,7 +356,7 @@ fn run_parallel(
             .into_iter()
             .collect();
     let out = outputs(dir, source, &extra_findings)?;
-    let ctx = context(opts);
+    let ctx = context(opts, store);
     let store = ctx.provenance_store();
     let correlator = ExecutionCorrelator::new();
     let wanted = correlator.supported_artifacts();
@@ -353,6 +421,8 @@ fn run_parallel(
             .iter()
             .map(|(task, e)| format!("{task}: {e}"))
             .collect(),
+        errors_total: result.errors.total(),
+        errors_by_kind: by_kind(result.errors.by_kind()),
     };
     Ok((summary, components))
 }

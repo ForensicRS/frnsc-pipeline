@@ -83,6 +83,7 @@ fn collection_folder_runs_every_file_parser() {
         &catalog,
         &RunOptions {
             out_dir: out.clone(),
+            work_dir: None,
             host: "SAMPLES".into(),
             parallel: false,
             workers: None,
@@ -138,6 +139,7 @@ fn triage_collection_layout_is_found_by_name() {
         &catalog,
         &RunOptions {
             out_dir: out.clone(),
+            work_dir: None,
             host: "SAMPLES".into(),
             parallel: false,
             workers: None,
