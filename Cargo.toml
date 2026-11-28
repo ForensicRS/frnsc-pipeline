@@ -34,6 +34,8 @@ frnsc-linux = "0.1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The run manifest's output hashes (forensic-rs defines `Digest` but takes no hash dependency).
+sha2 = "0.10"
 
 [dev-dependencies]
 # Shared test corpus (forensic-testenv). The forensic-bootstrap workspace and the local

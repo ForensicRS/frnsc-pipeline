@@ -9,15 +9,19 @@
 //!   to a timeline, a provenance side table and a findings file.
 //! * [`readiness`]: the same parsers against empty, hostile and valid inputs ([`fixtures`]),
 //!   reported as a pass/fail matrix.
+//! * [`manifest`]: `manifest.json`, the components a run used and the sha256 of every file it
+//!   wrote, so two runs can be checked to reproduce each other ([`digest`] provides the sha256).
 //! * [`skip`]: why a parser did not run — recomputes the reason `can_parse`'s bare `bool`
 //!   collapses, shared by [`run`] and [`readiness`].
 
 pub mod analyzers;
 pub mod catalog;
 pub mod collect;
+pub mod digest;
 pub mod evidence;
 pub mod fixtures;
 pub mod kb;
+pub mod manifest;
 pub mod readiness;
 pub mod run;
 pub mod skip;

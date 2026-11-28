@@ -22,10 +22,14 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
 <out>/<NN-source>/timeline.jsonl   records + provenance id + confidence
 <out>/<NN-source>/provenance.json  provenance side table
 <out>/<NN-source>/findings.jsonl   analyzer findings, anomaly tallies, parser and hive errors
+<out>/manifest.json                every component and version, the KB commit, sha256 of each file above
 ```
 
 - **Every volume is its own source.** Records of two volumes are never merged.
-- **The serial run is deterministic.** The same input produces byte-identical output.
+- **The serial run is deterministic.** The same input produces byte-identical output, and so
+  an identical `manifest.json`, wherever the evidence sits on disk: no host path is written.
+  Two runs reproduce each other when their manifests are equal. A parallel run's manifest says
+  `"reproducible": false`.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 
@@ -96,5 +100,7 @@ cargo test -p frnsc-pipeline
 - **Symbolic links** inside a collection are not followed by walk-based discovery.
 - **Parallel mode:** records are written in completion order, and provenance ids follow that
   order. Record content is the same as in serial mode.
-- **Gaps:** Prefetch, SRUM and event logs are not in the timeline until their crates expose
-  parser factories. `summary.json` lists them for each run.
+- **Gaps:** crates that parse an artifact but have no parser factory yet are listed as gaps in
+  `summary.json` for each run (`cargo run -p frnsc-pipeline -- catalog` shows the current list).
+  Prefetch, SRUM and event logs are no longer gaps: they run as `windows.prefetch`,
+  `windows.srum` and `windows.evtx`.

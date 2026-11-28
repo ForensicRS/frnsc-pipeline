@@ -93,7 +93,14 @@ pub fn open_folder(
     let resolver = Arc::new(catalog.resolver(Some(MountKind::FileSystem)));
     let policy = DescentPolicy::from_resolver(&resolver);
     let vfs: Arc<dyn FileSystem> = Arc::new(ContainerFs::new(base, resolver).with_policy(policy));
-    let locator = EvidenceLocator::root().push(LocatorSegment::Path(FPathBuf::from(root.as_str())));
+    // Named by the folder itself, not where it sits on the examiner's disk: output must not
+    // depend on the host path (forensic-rs docs/adr/0005-determinism-contract.md). An image's
+    // locator starts at its file name the same way.
+    let name = Path::new(&root)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("/");
+    let locator = EvidenceLocator::root().push(LocatorSegment::Path(FPathBuf::from(name)));
     Ok(Evidence {
         sources: vec![source(folder_label(path), locator, vfs, acquisition)],
         unmounted: Vec::new(),

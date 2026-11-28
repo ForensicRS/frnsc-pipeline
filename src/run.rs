@@ -4,15 +4,18 @@
 //!
 //! ```text
 //! summary.json                  what ran, what was skipped, errors, unmounted volumes, gaps
+//! manifest.json                 every component and version, and the sha256 of every file above
 //! <source>/timeline.jsonl       one line per record, with its provenance id and confidence
 //! <source>/provenance.json      the provenance side table those ids index into
 //! <source>/findings.jsonl       findings: analyzers, anomaly tallies, parser failures, hive integrity
 //! ```
 //!
 //! One directory per source: records of two volumes are never interleaved. The serial run is
-//! deterministic (same input, byte-identical output); the parallel run writes records in
-//! completion order.
+//! deterministic (same input, byte-identical output, so an identical `manifest.json`); the
+//! parallel run writes records in completion order, and its manifest says it is not
+//! reproducible.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -25,6 +28,7 @@ use crate::analyzers::ExecutionCorrelator;
 use crate::catalog::{Catalog, Component};
 use crate::evidence::{Evidence, EvidenceSource, Unmounted};
 use crate::kb;
+use crate::manifest::RunManifest;
 use crate::skip::{self, SkippedParser};
 
 pub struct RunOptions {
@@ -91,24 +95,28 @@ pub fn run(
 ) -> ForensicResult<RunSummary> {
     fs::create_dir_all(&opts.out_dir)?;
     let resolver = Arc::new(catalog.resolver(None));
+    // Every format factory the evidence layer or a parser could have mounted with.
+    let mut components: BTreeSet<ComponentRef> = resolver.components();
     let mut sources = Vec::with_capacity(evidence.sources.len());
     for (index, source) in evidence.sources.iter().enumerate() {
         let dir_name = format!("{index:02}-{}", slug(&source.label));
         let dir = opts.out_dir.join(&dir_name);
         fs::create_dir_all(&dir)?;
-        let mut summary = if opts.parallel {
+        let (mut summary, used) = if opts.parallel {
             run_parallel(source, catalog, &resolver, opts, &dir)?
         } else {
             run_serial(source, catalog, &resolver, opts, &dir)?
         };
         summary.dir = dir_name;
+        components.extend(used);
         sources.push(summary);
     }
+    let mode = if opts.parallel { "parallel" } else { "serial" };
     let summary = RunSummary {
         tool: env!("CARGO_PKG_NAME"),
         tool_version: env!("CARGO_PKG_VERSION"),
         host: opts.host.clone(),
-        mode: if opts.parallel { "parallel" } else { "serial" },
+        mode,
         sources,
         unmounted: evidence.unmounted.clone(),
         gaps: gaps(catalog),
@@ -118,6 +126,9 @@ pub fn run(
         .map_err(|e| ForensicError::other("summary", e.to_string()))?;
     w.write_all(b"\n")?;
     w.flush()?;
+    drop(w);
+    // Last: it hashes everything written above.
+    RunManifest::build(&opts.out_dir, catalog, mode, components)?.write(&opts.out_dir)?;
     Ok(summary)
 }
 
@@ -205,7 +216,7 @@ fn run_serial(
     resolver: &Arc<MountResolver>,
     opts: &RunOptions,
     dir: &Path,
-) -> ForensicResult<SourceSummary> {
+) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let registry = catalog.parser_registry()?;
     let sources = source.sources(resolver);
     let extra_findings: Vec<Finding> = no_catalog_finding(registry.descriptors(), &sources)
@@ -226,6 +237,7 @@ fn run_serial(
         .sink(Box::new(JsonlFindingSink::new(out.findings)))
         .on_parser_error(ErrorAction::Continue)
         .build()?;
+    let components = pipeline.components();
     let result = pipeline.run(&sources)?;
     let parsers_skipped = result
         .parsers_skipped
@@ -245,7 +257,7 @@ fn run_serial(
             }
         })
         .collect();
-    Ok(SourceSummary {
+    let summary = SourceSummary {
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),
@@ -257,7 +269,8 @@ fn run_serial(
             + source.findings.len() as u64
             + extra_findings.len() as u64,
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
-    })
+    };
+    Ok((summary, components))
 }
 
 /// One task per parser, except the parsers the correlator needs: those run together in one
@@ -268,7 +281,7 @@ fn run_parallel(
     resolver: &Arc<MountResolver>,
     opts: &RunOptions,
     dir: &Path,
-) -> ForensicResult<SourceSummary> {
+) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let sources = source.sources(resolver);
     let extra_findings: Vec<Finding> =
         no_catalog_finding(catalog.parsers().map(|(_, p)| p.descriptor()), &sources)
@@ -317,8 +330,10 @@ fn run_parallel(
         ))
         .sink(Box::new(JsonlFindingSink::new(out.findings)))
         .build()?;
+    // Before `run`, which consumes the tasks.
+    let components = pipeline.components();
     let result = pipeline.run()?;
-    Ok(SourceSummary {
+    let summary = SourceSummary {
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),
@@ -338,7 +353,8 @@ fn run_parallel(
             .iter()
             .map(|(task, e)| format!("{task}: {e}"))
             .collect(),
-    })
+    };
+    Ok((summary, components))
 }
 
 /// `disk.raw/p1` -> `disk.raw_p1`: safe as a directory name, still recognizable.
