@@ -241,7 +241,7 @@ fn a_real_system_hive_is_read_through_hklm_and_current_control_set() {
         .unwrap();
     let control_set = format!(r"HKLM\SYSTEM\ControlSet{current:03}\Services");
     let names = |entries: Vec<forensic_rs::traits::registry::KeyEntry>| -> Vec<String> {
-        entries.into_iter().map(|e| e.name).collect()
+        entries.into_iter().map(|e| e.name.into_string()).collect()
     };
     let by_number = names(registry.key(&control_set).unwrap().keys().unwrap());
     assert!(!by_number.is_empty());

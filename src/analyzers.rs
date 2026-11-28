@@ -38,6 +38,10 @@ impl ExecutionCorrelator {
 }
 
 impl Analyzer for ExecutionCorrelator {
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn name(&self) -> &str {
         "execution_correlator"
     }
@@ -45,7 +49,7 @@ impl Analyzer for ExecutionCorrelator {
     fn supported_artifacts(&self) -> Vec<Artifact> {
         vec![
             RegistryArtifacts::AmCache.into(),
-            Artifact::Windows(WindowsArtifacts::MFT),
+            Artifact::from(WindowsArtifacts::MFT),
         ]
     }
 
@@ -67,7 +71,7 @@ impl Analyzer for ExecutionCorrelator {
             }
         } else if data.field_as_str(ntfs::RECORD_TYPE) == Some(ntfs::RECORD_TYPE_MFT_ENTRY) {
             self.mft_seen = true;
-            let in_use = data.field_as_u64(ntfs::IN_USE) == Some(1);
+            let in_use = data.field_as_bool(ntfs::IN_USE) == Some(true);
             // `file.path` is one name of the entry; a hard-linked file (every System32 binary,
             // linked from WinSxS) has the others in `ntfs.paths`.
             let mut paths: Vec<&str> = match data.field(ntfs::PATHS) {
@@ -158,7 +162,7 @@ mod tests {
     fn mft(path: &str, links: &[&str], in_use: bool) -> ForensicData {
         let mut d = ForensicData::new(
             "H",
-            Artifact::Windows(WindowsArtifacts::MFT),
+            Artifact::from(WindowsArtifacts::MFT),
             test_provenance_id(),
         );
         d.set(ntfs::RECORD_TYPE, ntfs::RECORD_TYPE_MFT_ENTRY);

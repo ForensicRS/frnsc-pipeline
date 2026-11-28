@@ -411,7 +411,7 @@ mod prefetch_fixture_tests {
             frnsc_prefetch::prefetch::read_prefetch_file("MIMI.EXE-0A1B2C3D.pf", file).unwrap();
         assert_eq!(pf.name, "MIMI.EXE");
         assert_eq!(pf.run_count, 3);
-        assert_eq!(pf.last_run_times[0].filetime(), super::T);
+        assert_eq!(pf.last_run_times[0].to_win_filetime().unwrap(), super::T);
         assert!(pf.anomalies.is_empty(), "{:?}", pf.anomalies);
     }
 }

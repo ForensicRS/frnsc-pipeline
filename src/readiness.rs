@@ -675,8 +675,14 @@ fn observe_parallel(
     .map_err(panic_message)
 }
 
+/// One comparable line per record: its fields, then its anomalies. `ForensicData` has no
+/// `Serialize` of its own (forensic-rs 0.14); `fields_only` drops provenance, which differs
+/// between runs by design, so the anomalies are appended to keep them in the comparison.
 fn json(d: &ForensicData) -> String {
-    serde_json::to_string(d).unwrap_or_else(|e| format!("<unserializable record: {e}>"))
+    match serde_json::to_string(&d.fields_only()) {
+        Ok(fields) => format!("{fields} {:?}", d.anomalies()),
+        Err(e) => format!("<unserializable record: {e}>"),
+    }
 }
 
 fn finding_line(f: &Finding) -> String {
@@ -699,6 +705,10 @@ struct Canceller {
 }
 
 impl TriageSink for Canceller {
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn name(&self) -> &str {
         "canceller"
     }

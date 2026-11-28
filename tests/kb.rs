@@ -61,7 +61,7 @@ fn rows_are_sorted_by_definition_name() {
 /// FOR-28 (2026-09-30) moved 4 more definitions from unmapped to parser:
 /// `frnsc_linux::unix::utmp::UtmpParserFactory` declares `LinuxLastlogFile`, `LinuxUtmpFiles`,
 /// `LinuxWtmp` and `UnixUtmpFile`, and `frnsc_artifacts::output_artifact` now maps all four to
-/// `Artifact::Linux(LinuxArtifacts::Utmp)`. All four were `Unmapped` (no Linux parser existed
+/// `Artifact::from(LinuxArtifacts::Utmp)`. All four were `Unmapped` (no Linux parser existed
 /// before this), so `Gap` is unchanged.
 ///
 /// FOR-27/FOR-29/FOR-33-ish and FOR-32 (2026-09-30, same heartbeat window) moved 44 more
@@ -81,7 +81,7 @@ fn rows_are_sorted_by_definition_name() {
 ///
 /// FOR-30 (2026-09-30) moves one more definition from unmapped to parser, `Declared`:
 /// `journal::parser::JournalParserFactory` declares `LinuxSystemdJournalLogs`, now mapped to
-/// `Artifact::Linux(LinuxArtifacts::Journal)`. `Gap` is unchanged, for the same reason as above.
+/// `Artifact::from(LinuxArtifacts::Journal)`. `Gap` is unchanged, for the same reason as above.
 ///
 /// FOR-33 (2026-10-01) moves 5 more definitions from unmapped to parser, `Declared`:
 /// `containers::ContainersParserFactory` declares `DockerContainerConfig`,
@@ -403,7 +403,7 @@ impl Default for ArtifactOnlyParser {
     fn default() -> Self {
         Self {
             descriptor: ParserDescriptor::new("test.artifact_only", "test", "test", "0")
-                .with_artifacts(vec![Artifact::Common(CommonArtifact::WebBrowsing(
+                .with_artifacts(vec![Artifact::from(CommonArtifact::WebBrowsing(
                     WebBrowsingArtifact::BrowserHistory,
                 ))]),
         }

@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use forensic_rs::artifact::{Artifact, CommonArtifact, WebBrowsingArtifact, WindowsArtifacts};
+use forensic_rs::artifact::Artifact;
 use forensic_rs::catalog::{ArtifactCatalog, ArtifactDefinition, ArtifactSource, Os};
 use forensic_rs::prelude::*;
 
@@ -399,26 +399,36 @@ pub fn format_of(
     def: &ArtifactDefinition,
     artifact: Option<&Artifact>,
 ) -> (&'static str, &'static str) {
-    use WindowsArtifacts as W;
-    let by_artifact = match artifact {
-        Some(Artifact::Windows(W::MFT | W::UsnJrnl | W::I30 | W::Secure)) => {
-            Some(("ntfs", "frnsc-ntfs"))
-        }
-        Some(Artifact::Windows(W::Registry(_))) => Some(("regf", "frnsc-hive")),
-        Some(Artifact::Windows(W::Prefetch)) => Some(("scca", "frnsc-prefetch")),
-        Some(Artifact::Windows(W::WinEvt(_))) => Some(("evtx", "frnsc-winevt")),
-        Some(Artifact::Windows(W::SRU | W::UAL)) => Some(("esedb", "frnsc-esedb")),
-        Some(Artifact::Windows(W::Timeline)) => Some(("sqlite", "frnsc-sqlite")),
-        Some(Artifact::Common(CommonArtifact::WebBrowsing(
-            WebBrowsingArtifact::BrowserHistory,
-        ))) => Some(("sqlite", "frnsc-sqlite")),
-        // `W::ScheduledTasks` deliberately has no arm. Its definition spans two formats —
-        // legacy `%SystemRoot%\Tasks` `.job` binaries and the task XML under
-        // `System32\Tasks` — and on any Windows 7+ host the bulk is the XML. Naming one of
-        // them would tell a reader they need a `.job` parser when most of the artifact needs
-        // an XML reader, so it falls through to `-` (FINDINGS, phase 9).
-        _ => None,
-    };
+    // Prefixes of the open artifact names (forensic-rs 0.14), matched segment-wise: a
+    // `Windows::Registry::*` record is regf, whatever key it came from.
+    //
+    // `Windows::ScheduledTasks` deliberately has no entry. Its definition spans two formats —
+    // legacy `%SystemRoot%\Tasks` `.job` binaries and the task XML under `System32\Tasks` —
+    // and on any Windows 7+ host the bulk is the XML. Naming one of them would tell a reader
+    // they need a `.job` parser when most of the artifact needs an XML reader, so it falls
+    // through to `-` (FINDINGS, phase 9).
+    const BY_ARTIFACT: &[(&str, (&str, &str))] = &[
+        ("Windows::MFT", ("ntfs", "frnsc-ntfs")),
+        ("Windows::UsnJrnl", ("ntfs", "frnsc-ntfs")),
+        ("Windows::I30", ("ntfs", "frnsc-ntfs")),
+        ("Windows::Secure", ("ntfs", "frnsc-ntfs")),
+        ("Windows::Registry", ("regf", "frnsc-hive")),
+        ("Windows::Prefetch", ("scca", "frnsc-prefetch")),
+        ("Windows::WinEvt", ("evtx", "frnsc-winevt")),
+        ("Windows::SRU", ("esedb", "frnsc-esedb")),
+        ("Windows::UAL", ("esedb", "frnsc-esedb")),
+        ("Windows::Timeline", ("sqlite", "frnsc-sqlite")),
+        (
+            "Common::WebBrowsing::BrowserHistory",
+            ("sqlite", "frnsc-sqlite"),
+        ),
+    ];
+    let by_artifact = artifact.and_then(|a| {
+        BY_ARTIFACT
+            .iter()
+            .find(|(prefix, _)| a.is_under(&Artifact::new(*prefix)))
+            .map(|(_, format)| *format)
+    });
     if let Some(pair) = by_artifact {
         return pair;
     }

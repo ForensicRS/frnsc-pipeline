@@ -26,6 +26,10 @@ impl Collector {
 }
 
 impl TriageSink for Collector {
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn name(&self) -> &str {
         "collector"
     }
