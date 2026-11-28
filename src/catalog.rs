@@ -96,11 +96,13 @@ impl Catalog {
             // Parsers.
             CatalogEntry::parser("forensic-rs", ContainerInventoryParser::new()),
             CatalogEntry::parser("forensic-rs", RegistryCollector::new()),
+            // Before the `$MFT` parser: `ExecutionCorrelator` holds Amcache and streams the
+            // `$MFT` past it (forensic-rs ADR-0008).
+            CatalogEntry::parser("frnsc-amcache", frnsc_amcache::parser::AmCacheParserFactory::new()),
             CatalogEntry::parser("frnsc-ntfs", MftParserFactory::default()),
             CatalogEntry::parser("frnsc-ntfs", I30ParserFactory::default()),
             CatalogEntry::parser("frnsc-ntfs", UsnParserFactory::default()),
             CatalogEntry::parser("frnsc-ntfs", SdsParserFactory::default()),
-            CatalogEntry::parser("frnsc-amcache", frnsc_amcache::parser::AmCacheParserFactory::new()),
             CatalogEntry::parser(
                 "frnsc-winreg-activity",
                 frnsc_winreg_activity::feature_usage::FeatureUsageParserFactory::new(),
@@ -230,5 +232,24 @@ impl Catalog {
             .into_iter()
             .filter(|f| names.contains(&f.name()));
         MountResolver::builder().factories(factories).build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn amcache_runs_before_the_mft_so_the_correlator_can_stream_it() {
+        let ids: Vec<String> = Catalog::standard()
+            .parsers()
+            .map(|(_, p)| p.descriptor().id.to_string())
+            .collect();
+        let at = |id: &str| {
+            ids.iter()
+                .position(|i| i == id)
+                .unwrap_or_else(|| panic!("{id}"))
+        };
+        assert!(at("windows.amcache") < at("windows.ntfs.mft"), "{ids:?}");
     }
 }
