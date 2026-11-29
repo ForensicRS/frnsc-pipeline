@@ -31,13 +31,15 @@ fn a_sealed_locked_run_verifies_and_reproduces_from_the_evidence() {
         .unwrap()
         .to_json()
         .unwrap();
-    let report = frnsc_plan::verify::verify(&seal, &files, &[key.public()]);
+    let report = frnsc_plan::verify::verify(&seal, &files, None, &[key.public()]);
     assert!(report.passed(), "{report:?}");
 
     let catalog = Catalog::standard();
     let ev = evidence::open(&c, &catalog, None).unwrap();
     let rerun = rerun_check(
         &lock_bytes,
+        None,
+        &[],
         &run,
         &ev,
         &catalog,
@@ -57,6 +59,8 @@ fn a_sealed_locked_run_verifies_and_reproduces_from_the_evidence() {
     let ev = evidence::open(&c, &catalog, None).unwrap();
     let rerun = rerun_check(
         &lock_bytes,
+        None,
+        &[],
         &run,
         &ev,
         &catalog,
@@ -97,7 +101,7 @@ fn a_tampered_output_fails_verification_and_is_not_sealed() {
     let mut bytes = std::fs::read(&timeline).unwrap();
     bytes[0] ^= 0x01;
     std::fs::write(&timeline, &bytes).unwrap();
-    let report = frnsc_plan::verify::verify(&seal, &files, &[key.public()]);
+    let report = frnsc_plan::verify::verify(&seal, &files, None, &[key.public()]);
     let failed: Vec<&str> = report
         .checks
         .iter()

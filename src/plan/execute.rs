@@ -7,6 +7,9 @@
 //! sha256. Then each source is replaced by a [`LockedFs`] over its locked files (listing and
 //! metadata whole, content only where the lock says), the hive registry is rebuilt over that
 //! view, and the run's manifest names the plan and the lock.
+//!
+//! A run can be gated on an approval of its lock (forensic-rs ADR-0009): the caller checks it
+//! with [`check_approval`], and the manifest then names the approval too.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,20 +25,43 @@ use super::{plan_error, sha256_of_reader, validate};
 use crate::catalog::Catalog;
 use crate::evidence::{registry_from, Evidence, EvidenceSource};
 use crate::run::{build_inventory, run_with, RunLock, RunOptions, RunSummary, SourceLock};
+pub use frnsc_plan::approval::Approved;
 
 /// At most this many differences are listed when a lock is refused.
 const MAX_LISTED: usize = 20;
 
+/// The approval gate (forensic-rs ADR-0009): `approval` (the file's bytes) must be an approval
+/// that a `trusted` key signed, of exactly this lock (`lock_bytes`), its plan and its engine.
+/// Refuses otherwise, before anything is read.
+pub fn check_approval(
+    lock_bytes: &[u8],
+    approval: &[u8],
+    trusted: &[frnsc_plan::keys::PublicKey],
+) -> ForensicResult<Approved> {
+    frnsc_plan::approval::check_for_lock(approval, lock_bytes, trusted)
+        .map_err(|e| plan_error(format!("{e}; nothing was run")))
+}
+
 /// Runs `lock` (whose file's sha256 is `lock_digest`) over `evidence`. `opts.host` must be the
-/// lock's host; `opts.parallel` must be off.
+/// lock's host; `opts.parallel` must be off. `approval`, from [`check_approval`], gates the run
+/// on an approval of this lock and is named in the manifest.
 pub fn run_lock(
     lock: &Lock,
     lock_digest: &str,
+    approval: Option<&Approved>,
     evidence: &Evidence,
     catalog: &Catalog,
     opts: &RunOptions,
 ) -> ForensicResult<RunSummary> {
     let mut problems = check_build(lock, catalog)?;
+    if let Some(a) = approval {
+        if a.approval.lock != lock_digest {
+            problems.push(format!(
+                "approval: it approves lock {}, this lock is {lock_digest}",
+                a.approval.lock
+            ));
+        }
+    }
     if opts.host != lock.host {
         problems.push(format!(
             "host: the lock says {}, the run was given {}",
@@ -74,6 +100,7 @@ pub fn run_lock(
     let run_lock = RunLock {
         plan: lock.plan.clone(),
         lock: lock_digest.to_string(),
+        approval: approval.map(|a| a.digest.clone()),
         sources,
     };
     let summary = run_with(evidence, catalog, opts, Some(&run_lock));
@@ -226,10 +253,13 @@ fn refuse_if_any(problems: &[String]) -> ForensicResult<()> {
 /// The engine's part of verifying a seal (forensic-rs ADR-0007): runs the lock (`lock_bytes`)
 /// again over `evidence` into `work_dir/rerun`, and compares the new `manifest.json` with the
 /// sealed run's (`run_dir/manifest.json`) byte for byte. `run_lock` re-checks the inventory and
-/// every input hash first, so this also proves the evidence still matches the lock. The work
-/// directory is removed afterwards. Never fails as a function: a failure is a failed check.
+/// every input hash first, so this also proves the evidence still matches the lock. A run gated
+/// on an approval is re-run through the same gate (`approval`, checked against `trusted`). The
+/// work directory is removed afterwards. Never fails as a function: a failure is a failed check.
 pub fn rerun_check(
     lock_bytes: &[u8],
+    approval: Option<&[u8]>,
+    trusted: &[frnsc_plan::keys::PublicKey],
     run_dir: &std::path::Path,
     evidence: &Evidence,
     catalog: &Catalog,
@@ -239,6 +269,10 @@ pub fn rerun_check(
         let lock =
             Lock::from_json(&String::from_utf8_lossy(lock_bytes)).map_err(|e| e.to_string())?;
         let digest = frnsc_plan::digest::sha256(lock_bytes);
+        let approved = approval
+            .map(|a| check_approval(lock_bytes, a, trusted))
+            .transpose()
+            .map_err(|e| e.to_string())?;
         let out = work_dir.join("rerun");
         if out.exists() {
             fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
@@ -246,6 +280,7 @@ pub fn rerun_check(
         run_lock(
             &lock,
             &digest,
+            approved.as_ref(),
             evidence,
             catalog,
             &RunOptions {

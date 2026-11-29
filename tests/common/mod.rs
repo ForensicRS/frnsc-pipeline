@@ -85,6 +85,7 @@ pub fn run_lock_into(
     frnsc_pipeline::plan::execute::run_lock(
         lock,
         &lock.digest(),
+        None,
         &ev,
         &catalog,
         &RunOptions {

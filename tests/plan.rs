@@ -178,6 +178,7 @@ fn a_run_refuses_a_lock_whose_input_changed_and_writes_nothing() {
     let err = frnsc_pipeline::plan::execute::run_lock(
         &lock,
         &lock.digest(),
+        None,
         &ev,
         &catalog,
         &RunOptions {
@@ -205,6 +206,7 @@ fn a_run_refuses_a_lock_for_another_host() {
     let err = frnsc_pipeline::plan::execute::run_lock(
         &lock,
         &lock.digest(),
+        None,
         &ev,
         &catalog,
         &RunOptions {

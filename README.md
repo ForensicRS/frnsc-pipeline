@@ -100,6 +100,20 @@ cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json 
 `plan seal` takes `--ai-model <id> --prompt-file <file>` for an AI-proposed plan (only the
 prompt's sha256 is sealed) and `--after <seal>` to chain it to an earlier seal.
 
+### Approving a lock before it runs
+
+An approval (forensic-rs `docs/adr/0009-approval.md`) is signed over a plan and its lock before
+anything is parsed: the reviewer approves the exact files the run will read, and who proposed
+the plan. A gated run refuses to start without it, names it in its manifest, and is sealed after
+it.
+
+```sh
+cargo run --release -p frnsc-pipeline -- plan approve --plan plan.json --lock plan.lock.json --key approver.key --ai-model <id> --prompt-file prompt.txt --out approval.json
+cargo run --release -p frnsc-pipeline -- plan run plan.lock.json --input path/to/C --out out/ --approval approval.json --trust approver.pub
+cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --ai-model <id> --prompt-file prompt.txt --out seal.json
+cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json --lock plan.lock.json --run out/ --trust examiner.pub --trust approver.pub --approval approval.json
+```
+
 ## Pipeline-readiness benchmark
 
 `bench` runs every parser of the catalog alone, over these corpora:

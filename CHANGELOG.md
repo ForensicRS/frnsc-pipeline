@@ -65,3 +65,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which also re-checks the inventory and every input hash. Over the Unizar W10-PC5 triage:
   2.6 s at 7 MB peak for the files, 16.7 s at 25 MB with the re-run; one flipped output byte
   fails only `outputs`.
+- Approvals (forensic-rs ADR-0009, through frnsc-plan). `plan approve --plan --lock --key
+  [--ai-model --prompt-file] [--after] --out` signs a DSSE approval of a lock before it runs:
+  the plan and lock digests, the engine and the proposer. `plan run --approval <file> --trust
+  <pub>...` refuses, before reading anything, unless a trusted key approved exactly this lock
+  (`plan::execute::check_approval`); the run's manifest then names the approval's sha256 in
+  `approval` (absent for ungated runs, which keep their bytes). `plan seal` seals a gated run
+  `after` its approval by default and refuses another `--after`. `plan verify --approval
+  <file>` adds the `approval` check (and the re-run goes through the same gate); a gated run
+  verified without its approval fails that check. Over the Unizar W10-PC5 triage: approving
+  takes under 0.01 s; the gated run 16.3 s at 25 MB, its outputs identical to the ungated
+  run's and its manifest different only by `approval`.
+
+### Changed
+
+- `plan::execute::run_lock` takes `approval: Option<&Approved>`, and `rerun_check` takes the
+  approval bytes and the trusted keys. `RunManifest::with_lock` takes the approval digest.

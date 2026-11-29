@@ -137,6 +137,8 @@ pub struct LockSummary {
 pub(crate) struct RunLock {
     pub plan: String,
     pub lock: String,
+    /// sha256 of the approval the run was gated on (forensic-rs ADR-0009), if any.
+    pub approval: Option<String>,
     pub sources: Vec<SourceLock>,
 }
 
@@ -294,7 +296,7 @@ pub(crate) fn run_with(
     // Last: it hashes everything written above.
     let mut manifest = RunManifest::build(&opts.out_dir, catalog, mode, components)?;
     if let Some(l) = lock {
-        manifest = manifest.with_lock(l.plan.clone(), l.lock.clone());
+        manifest = manifest.with_lock(l.plan.clone(), l.lock.clone(), l.approval.clone());
     }
     manifest.write(&opts.out_dir)?;
     Ok(summary)

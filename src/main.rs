@@ -102,6 +102,31 @@ enum PlanCommand {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Approve a lock before it runs: sign its plan and lock digests, the engine and who
+    /// proposed the plan (a DSSE approval). `plan run --approval` then refuses to run without it.
+    Approve {
+        /// The plan file the lock was made from.
+        #[arg(long)]
+        plan: PathBuf,
+        /// The lock file to approve.
+        #[arg(long)]
+        lock: PathBuf,
+        /// The approver's .key file.
+        #[arg(long)]
+        key: PathBuf,
+        /// The plan was proposed by this model (default: proposed by a person).
+        #[arg(long, requires = "prompt_file")]
+        ai_model: Option<String>,
+        /// The prompt the model was given; only its sha256 is approved.
+        #[arg(long, requires = "ai_model")]
+        prompt_file: Option<PathBuf>,
+        /// The seal of the run whose findings this plan was proposed from.
+        #[arg(long)]
+        after: Option<PathBuf>,
+        /// Where to write the approval.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Seal a locked run: sign the digests of its plan, lock and manifest (a DSSE envelope).
     /// Refuses a run whose outputs or digest chain do not hold together.
     Seal {
@@ -123,7 +148,8 @@ enum PlanCommand {
         /// The prompt the model was given; only its sha256 is sealed.
         #[arg(long, requires = "ai_model")]
         prompt_file: Option<PathBuf>,
-        /// The seal of the run this plan follows from (chains the seals).
+        /// The seal of the run this plan follows from (chains the seals). A run gated on an
+        /// approval is sealed after that approval, by default.
         #[arg(long)]
         after: Option<PathBuf>,
         /// Where to write the seal.
@@ -156,9 +182,12 @@ enum PlanCommand {
         /// The sealed run's output directory.
         #[arg(long)]
         run: PathBuf,
-        /// A trusted examiner's .pub file (repeatable).
+        /// A trusted examiner's .pub file (repeatable); approvers too.
         #[arg(long, required = true)]
         trust: Vec<PathBuf>,
+        /// The approval the run was gated on (`plan approve`).
+        #[arg(long)]
+        approval: Option<PathBuf>,
         /// Also re-run the lock over this evidence and compare manifests.
         #[arg(long)]
         evidence: Option<PathBuf>,
@@ -182,6 +211,13 @@ enum PlanCommand {
         /// afterwards.
         #[arg(long)]
         work_dir: Option<PathBuf>,
+        /// Run only if this approval of the lock (`plan approve`) is signed by a trusted key;
+        /// the manifest then names it.
+        #[arg(long, requires = "trust")]
+        approval: Option<PathBuf>,
+        /// A trusted approver's .pub file (repeatable).
+        #[arg(long, requires = "approval")]
+        trust: Vec<PathBuf>,
     },
     /// Resolve a plan against evidence into a lock: every input file with its sha256.
     Lock {
@@ -518,6 +554,8 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             input,
             out,
             work_dir,
+            approval,
+            trust,
         } => {
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) || is_inside(&out, &input) {
@@ -527,6 +565,19 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             let bytes = std::fs::read(&lock)?;
             let lock_digest = frnsc_pipeline::digest::Sha256::of_reader(&mut bytes.as_slice())?;
             let lock_digest = format!("sha256:{}", lock_digest.to_hex());
+            let approved = match approval {
+                Some(path) => {
+                    let trusted = read_trusted(&trust)?;
+                    let approved = frnsc_pipeline::plan::execute::check_approval(
+                        &bytes,
+                        &std::fs::read(path)?,
+                        &trusted,
+                    )?;
+                    println!("approved: {}", approved.digest);
+                    Some(approved)
+                }
+                None => None,
+            };
             let lock = Lock::from_json(&String::from_utf8_lossy(&bytes))?;
             let acquisition = match &lock.acquisition {
                 Some(name) => Some(
@@ -540,6 +591,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             let summary = frnsc_pipeline::plan::execute::run_lock(
                 &lock,
                 &lock_digest,
+                approved.as_ref(),
                 &ev,
                 catalog,
                 &RunOptions {
@@ -577,6 +629,38 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             );
             Ok(ExitCode::SUCCESS)
         }
+        PlanCommand::Approve {
+            plan,
+            lock,
+            key,
+            ai_model,
+            prompt_file,
+            after,
+            out,
+        } => {
+            let key = ExaminerKey::read(&key).map_err(seal_error)?;
+            let proposer = proposer_from(ai_model, prompt_file)?;
+            let after = match after {
+                Some(path) => Some(frnsc_plan::digest::sha256_file(&path)?),
+                None => None,
+            };
+            let (plan, lock) = (std::fs::read(plan)?, std::fs::read(lock)?);
+            let files = frnsc_plan::approval::LockFiles {
+                plan: &plan,
+                lock: &lock,
+            };
+            let envelope =
+                frnsc_plan::approval::approve(&files, proposer, after, &key).map_err(seal_error)?;
+            let bytes = envelope.to_json().map_err(seal_error)?;
+            std::fs::write(&out, &bytes)?;
+            println!(
+                "approved by {} -> {} ({})",
+                key.key_id(),
+                out.display(),
+                frnsc_plan::digest::sha256(&bytes)
+            );
+            Ok(ExitCode::SUCCESS)
+        }
         PlanCommand::Seal {
             plan,
             lock,
@@ -588,13 +672,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             out,
         } => {
             let key = ExaminerKey::read(&key).map_err(seal_error)?;
-            let proposer = match (ai_model, prompt_file) {
-                (Some(model), Some(prompt)) => Proposer::Ai {
-                    model,
-                    prompt: frnsc_plan::digest::sha256_file(&prompt)?,
-                },
-                _ => Proposer::Human,
-            };
+            let proposer = proposer_from(ai_model, prompt_file)?;
             let after = match after {
                 Some(path) => Some(frnsc_plan::digest::sha256_file(&path)?),
                 None => None,
@@ -648,25 +726,24 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             lock,
             run,
             trust,
+            approval,
             evidence: evidence_path,
             work_dir,
         } => {
-            let trusted = trust
-                .iter()
-                .map(|p| PublicKey::read(p))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(seal_error)?;
+            let trusted = read_trusted(&trust)?;
             let (seal_bytes, plan, lock) = (
                 std::fs::read(&seal)?,
                 std::fs::read(plan)?,
                 std::fs::read(lock)?,
             );
+            let approval = approval.map(std::fs::read).transpose()?;
             let files = RunFiles {
                 plan: &plan,
                 lock: &lock,
                 run_dir: &run,
             };
-            let mut report = frnsc_plan::verify::verify(&seal_bytes, &files, &trusted);
+            let mut report =
+                frnsc_plan::verify::verify(&seal_bytes, &files, approval.as_deref(), &trusted);
             if let Some(input) = evidence_path {
                 let scratch = work_dir.unwrap_or_else(|| {
                     let mut name = seal.clone().into_os_string();
@@ -688,7 +765,13 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 };
                 let ev = evidence::open(&input, catalog, acquisition)?;
                 report.push(frnsc_pipeline::plan::execute::rerun_check(
-                    &lock, &run, &ev, catalog, &scratch,
+                    &lock,
+                    approval.as_deref(),
+                    &trusted,
+                    &run,
+                    &ev,
+                    catalog,
+                    &scratch,
                 ));
             }
             if let Some(s) = &report.statement {
@@ -733,6 +816,29 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             }
         }
     }
+}
+
+/// Who proposed a plan, from `--ai-model` and `--prompt-file` (only the prompt's sha256 is
+/// kept).
+fn proposer_from(
+    ai_model: Option<String>,
+    prompt_file: Option<PathBuf>,
+) -> ForensicResult<Proposer> {
+    Ok(match (ai_model, prompt_file) {
+        (Some(model), Some(prompt)) => Proposer::Ai {
+            model,
+            prompt: frnsc_plan::digest::sha256_file(&prompt)?,
+        },
+        _ => Proposer::Human,
+    })
+}
+
+fn read_trusted(paths: &[PathBuf]) -> ForensicResult<Vec<PublicKey>> {
+    paths
+        .iter()
+        .map(|p| PublicKey::read(p))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(seal_error)
 }
 
 fn seal_error(e: frnsc_plan::SealError) -> ForensicError {

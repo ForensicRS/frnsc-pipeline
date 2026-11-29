@@ -44,6 +44,10 @@ pub struct RunManifest {
     /// For a locked run: the sha256 of the lock file it ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
+    /// For a locked run gated on an approval (forensic-rs ADR-0009): the sha256 of the approval
+    /// file. Absent otherwise, so ungated runs keep their bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<String>,
     /// Every parser, analyzer, sink and format factory that took part, with its version.
     pub components: BTreeSet<ComponentRef>,
     /// Trait backends the evidence layer builds sources from (e.g. the hive `Registry`). They
@@ -89,16 +93,18 @@ impl RunManifest {
             reproducible: mode == "serial",
             plan: None,
             lock: None,
+            approval: None,
             components,
             backends,
             outputs: hash_outputs(out_dir)?,
         })
     }
 
-    /// Names the plan and lock a locked run ran.
-    pub fn with_lock(mut self, plan: String, lock: String) -> Self {
+    /// Names the plan and lock a locked run ran, and the approval it was gated on, if any.
+    pub fn with_lock(mut self, plan: String, lock: String, approval: Option<String>) -> Self {
         self.plan = Some(plan);
         self.lock = Some(lock);
+        self.approval = approval;
         self
     }
 
