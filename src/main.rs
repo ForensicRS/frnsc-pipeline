@@ -10,6 +10,7 @@ use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::fixtures::{self, Corpus, CorpusKind};
 use frnsc_pipeline::kb::{KbReport, Status};
 use frnsc_pipeline::plan::model::Plan;
+use frnsc_pipeline::plan::resolve::{self, LockOptions};
 use frnsc_pipeline::plan::validate;
 use frnsc_pipeline::run::{self, RunOptions};
 use frnsc_pipeline::{evidence, readiness};
@@ -90,6 +91,27 @@ enum PlanCommand {
         /// The plan file.
         plan: PathBuf,
     },
+    /// Resolve a plan against evidence into a lock: every input file with its sha256.
+    Lock {
+        /// The plan file.
+        plan: PathBuf,
+        /// A triage folder rooted at the system drive, or a raw / split-raw disk image.
+        #[arg(long)]
+        input: PathBuf,
+        /// Where to write the lock.
+        #[arg(long)]
+        out: PathBuf,
+        /// Host name to stamp on every record; locked with the plan.
+        #[arg(long)]
+        host: String,
+        /// How the evidence was acquired; locked with the plan.
+        #[arg(long, value_enum)]
+        acquisition: Option<AcquisitionArg>,
+        /// Scratch directory for the inventories (default: <out>.work). Never inside the
+        /// evidence; removed afterwards.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -155,6 +177,18 @@ enum AcquisitionArg {
     RemoteCollection,
     LiveApi,
     Memory,
+}
+
+impl AcquisitionArg {
+    /// The name the command line uses for it (what a lock records).
+    fn name(self) -> &'static str {
+        match self {
+            AcquisitionArg::ImageRead => "image-read",
+            AcquisitionArg::RemoteCollection => "remote-collection",
+            AcquisitionArg::LiveApi => "live-api",
+            AcquisitionArg::Memory => "memory",
+        }
+    }
 }
 
 impl From<AcquisitionArg> for Acquisition {
@@ -335,6 +369,56 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 Some(path) => std::fs::write(path, text)?,
                 None => print!("{text}"),
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Lock {
+            plan,
+            input,
+            out,
+            host,
+            acquisition,
+            work_dir,
+        } => {
+            let scratch = work_dir.unwrap_or_else(|| {
+                let mut name = out.clone().into_os_string();
+                name.push(".work");
+                PathBuf::from(name)
+            });
+            if is_inside(&scratch, &input) || is_inside(&out, &input) {
+                eprintln!("the lock and its work directory must not be inside the evidence");
+                return Ok(ExitCode::FAILURE);
+            }
+            let plan = Plan::from_json(&std::fs::read_to_string(plan)?)?;
+            let ev = evidence::open(&input, catalog, acquisition.map(Into::into))?;
+            for u in &ev.unmounted {
+                eprintln!("not mounted: {}: {}", u.label, u.reason);
+            }
+            if ev.sources.is_empty() {
+                eprintln!("no source to lock");
+                return Ok(ExitCode::FAILURE);
+            }
+            let lock = resolve::lock(
+                &plan,
+                &ev,
+                catalog,
+                &LockOptions {
+                    host,
+                    acquisition: acquisition.map(|a| a.name().to_string()),
+                    work_dir: scratch,
+                },
+            )?;
+            std::fs::write(&out, lock.to_json())?;
+            for s in &lock.sources {
+                let inputs = frnsc_pipeline::plan::lock::Lock::inputs_of(s);
+                let bytes: u64 = inputs.iter().map(|i| i.size).sum();
+                println!(
+                    "{}: {} task(s), {} input file(s), {bytes} bytes hashed",
+                    s.label,
+                    s.tasks.len(),
+                    inputs.len()
+                );
+            }
+            println!("{} -> {}", lock.digest(), out.display());
             Ok(ExitCode::SUCCESS)
         }
         PlanCommand::Validate { plan } => {

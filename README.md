@@ -67,7 +67,13 @@ A plan names what to run by parser and ForensicArtifacts definition, never by pa
 cargo run --release -p frnsc-pipeline -- plan schema              # the JSON Schema of a plan
 cargo run --release -p frnsc-pipeline -- plan init --out plan.json
 cargo run --release -p frnsc-pipeline -- plan validate plan.json
+cargo run --release -p frnsc-pipeline -- plan lock plan.json --input path/to/C --out plan.lock.json --host HOSTNAME
 ```
+
+The lock is the plan resolved for one case: every file each task will read with its sha256,
+the digest of each source's inventory, the hive files the registry backend reads, every
+component at its version, the knowledge-base commit and the sha256 of the engine's
+`Cargo.lock`. The same plan over the same evidence gives the same lock, byte for byte.
 
 ## Pipeline-readiness benchmark
 

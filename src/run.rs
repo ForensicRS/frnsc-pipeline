@@ -131,18 +131,18 @@ pub struct InventorySummary {
     pub errors: u64,
 }
 
-/// Lists `source` once into `<dir>/inventory.jsonl` and returns it for the parsers to locate
-/// their artifacts against, instead of each walking the source (forensic-rs ADR-0008).
-fn inventory(
-    source: &EvidenceSource,
+/// Lists `vfs` once into the JSONL file `path`, probing each file with `resolver`, and returns
+/// it for the parsers to locate their artifacts against, instead of each walking the source
+/// (forensic-rs ADR-0008). A lock builds the same listing, so its digest matches the run's.
+pub(crate) fn build_inventory(
+    vfs: &Arc<dyn FileSystem>,
     resolver: &MountResolver,
-    dir: &Path,
-) -> ForensicResult<(Arc<dyn forensic_rs::inventory::Inventory>, InventorySummary)> {
-    let mut writer =
-        crate::store::inventory::JsonlInventoryWriter::create(&dir.join("inventory.jsonl"))?;
+    path: &Path,
+) -> ForensicResult<(crate::store::inventory::FileInventory, InventorySummary)> {
+    let mut writer = crate::store::inventory::JsonlInventoryWriter::create(path)?;
     let stats = forensic_rs::inventory::InventoryBuilder::new()
         .probe_with(resolver)
-        .build(&source.vfs, &mut writer)?;
+        .build(vfs, &mut writer)?;
     let summary = InventorySummary {
         files: stats.files,
         directories: stats.directories,
@@ -150,7 +150,18 @@ fn inventory(
         probed: stats.probed,
         errors: stats.errors,
     };
-    Ok((Arc::new(writer.into_inventory()), summary))
+    Ok((writer.into_inventory(), summary))
+}
+
+/// [`build_inventory`] of `source` into `<dir>/inventory.jsonl`.
+fn inventory(
+    source: &EvidenceSource,
+    resolver: &MountResolver,
+    dir: &Path,
+) -> ForensicResult<(Arc<dyn forensic_rs::inventory::Inventory>, InventorySummary)> {
+    let (inventory, summary) =
+        build_inventory(&source.vfs, resolver, &dir.join("inventory.jsonl"))?;
+    Ok((Arc::new(inventory), summary))
 }
 
 fn by_kind(

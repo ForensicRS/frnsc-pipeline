@@ -4,12 +4,17 @@
 //! definitions, and which analyzers. It names no path and no evidence, so it can be reviewed,
 //! proposed by an AI through its JSON Schema ([`model::Plan::schema`]), and reused across cases.
 //!
-//! A **lock** is that plan resolved against one piece of evidence: every file each task will
-//! read, with its sha256 (forensic-rs ADR-0006).
+//! A **lock** ([`lock::Lock`]) is that plan resolved against one piece of evidence: every file
+//! each task will read, with its sha256, the inventory of every source, the component versions,
+//! the knowledge-base commit and the engine's own dependency lockfile. The same plan over the
+//! same evidence gives the same lock, byte for byte ([`resolve`]).
 //!
 //! The types live here until they are stable; then they move to forensic-rs (ADR-0002).
 
+pub mod fs;
+pub mod lock;
 pub mod model;
+pub mod resolve;
 pub mod validate;
 
 use forensic_rs::prelude::*;
@@ -19,8 +24,23 @@ use crate::digest::Sha256;
 /// `sha256:<hex>` of `bytes`.
 pub(crate) fn sha256_of(bytes: &[u8]) -> String {
     let mut reader = bytes;
-    let address = Sha256::of_reader(&mut reader).expect("reading a byte slice cannot fail");
-    format!("sha256:{}", address.to_hex())
+    sha256_of_reader(&mut reader).expect("reading a byte slice cannot fail")
+}
+
+/// `sha256:<hex>` of everything `reader` yields.
+pub(crate) fn sha256_of_reader(reader: &mut impl std::io::Read) -> std::io::Result<String> {
+    Ok(format!("sha256:{}", Sha256::of_reader(reader)?.to_hex()))
+}
+
+/// How a path is compared inside one source: no leading `/`, `/` separators, and folded to
+/// lower case when the source's filesystem is case-insensitive.
+pub(crate) fn path_key(path: &str, case: CaseSensitivity) -> String {
+    let path = path.replace('\\', "/");
+    let path = path.trim_start_matches('/');
+    match case {
+        CaseSensitivity::Insensitive => path.to_lowercase(),
+        _ => path.to_string(),
+    }
 }
 
 /// A plan or lock error: what is wrong, for a person to fix.
