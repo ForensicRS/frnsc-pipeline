@@ -114,6 +114,30 @@ cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.
 cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json --lock plan.lock.json --run out/ --trust examiner.pub --trust approver.pub --approval approval.json
 ```
 
+## MCP forensic mode
+
+`frnsc-pipeline mcp` is a stdio MCP server (forensic-rs `docs/adr/0010-mcp-forensic-mode.md`,
+transport from frnsc-mcp) over one case. An AI proposes plans; the engine validates and locks
+them; the examiner approves each lock and seals each run in a terminal, with their own keys. The
+server holds no key.
+
+```sh
+frnsc-pipeline mcp --evidence path/to/C --case-dir case/ --host W10-PC5 --ai-model <model id> --trust approver.pub
+```
+
+| Tool | What |
+|---|---|
+| `catalog` | Plannable parsers with their ForensicArtifacts definitions; analyzers |
+| `propose_plan` | Validates a plan; a valid one is locked into `case/proposals/NNN/`, with the `plan approve` command for the examiner |
+| `proposal_status` | Approved (by a `--trust` key, for exactly that lock)? Run? Sealed? |
+| `run_plan` | Runs an approved lock into `case/runs/NNN/`; refuses without the approval; returns the `plan seal` command |
+| `run_summary`, `findings`, `records` | Read a run back: counts plain, evidence-derived text as `{"untrusted": true, "data": ...}`, paged and bounded (`records` streams the timeline, filtered by artifact, time and text) |
+
+Every tool call and access decision goes to `case/audit.jsonl`. The model never reads the
+evidence, only the outputs of approved, reproducible runs. `--ai-model` is declared by the
+examiner (MCP's `clientInfo` names the client, not the model); `prompt` is the task text the
+model submits with each plan, approved and sealed by its sha256.
+
 ## Pipeline-readiness benchmark
 
 `bench` runs every parser of the catalog alone, over these corpora:

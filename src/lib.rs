@@ -27,6 +27,7 @@ pub mod evidence;
 pub mod fixtures;
 pub mod kb;
 pub mod manifest;
+pub mod mcp;
 pub mod plan;
 pub mod readiness;
 pub mod run;

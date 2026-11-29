@@ -77,6 +77,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes under 0.01 s; the gated run 16.3 s at 25 MB, its outputs identical to the ungated
   run's and its manifest different only by `approval`.
 
+- MCP forensic mode (forensic-rs ADR-0010): `frnsc-pipeline mcp --evidence --case-dir --host
+  --ai-model --trust <approver.pub>...`, a stdio MCP server on frnsc-mcp over one case. Tools:
+  `catalog`, `propose_plan` (validate; a valid plan is locked into `proposals/NNN/` with the
+  prompt, and the answer carries the examiner's `plan approve` command), `proposal_status`,
+  `run_plan` (refuses without a trusted approval of exactly that lock; runs into `runs/NNN/`;
+  answers with the `plan seal` and `plan verify` commands), `run_summary`, `findings` and
+  `records` (streamed, filtered by artifact, UTC-seconds window and text, paged by cursor,
+  capped at 200 items and 256 KiB, long strings cut; evidence-derived text wrapped as
+  untrusted; a raw-line prefilter skips parsing lines that cannot match: over Unizar's 450 MB
+  timeline a full scan went from 10.3 s to 1.5 s at a flat 12 MB, with the same matches). The server holds no key; every call is audited to `audit.jsonl`. Library:
+  `mcp::{server, serve, McpOptions}`.
+- Depends on frnsc-mcp (not on crates.io yet; patched like frnsc-plan).
+
 ### Changed
 
 - `plan::execute::run_lock` takes `approval: Option<&Approved>`, and `rerun_check` takes the

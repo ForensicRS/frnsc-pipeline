@@ -38,6 +38,7 @@ serde_json = "1"
 sha2 = "0.10"
 # Canonical JSON, examiner keys and DSSE seals (forensic-rs ADR-0007); not on crates.io yet.
 frnsc-plan = "0.1"
+frnsc-mcp = "0.1"
 
 [dev-dependencies]
 # Shared test corpus (forensic-testenv). The forensic-bootstrap workspace and the local

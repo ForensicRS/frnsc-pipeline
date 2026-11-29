@@ -64,6 +64,32 @@ enum Command {
         #[command(subcommand)]
         what: PlanCommand,
     },
+    /// MCP forensic mode over stdio (forensic-rs ADR-0010): an AI proposes plans, this engine
+    /// locks and runs them, and the examiner approves each lock and seals each run in a
+    /// terminal. stdout carries only JSON-RPC.
+    Mcp {
+        /// The case's evidence (folder or image), read-only.
+        #[arg(long)]
+        evidence: PathBuf,
+        /// Where proposals, runs and the audit log go (created if missing). Never inside the
+        /// evidence.
+        #[arg(long)]
+        case_dir: PathBuf,
+        /// Host name every lock and record carries.
+        #[arg(long)]
+        host: String,
+        /// How the evidence was acquired; locked with every plan.
+        #[arg(long, value_enum)]
+        acquisition: Option<AcquisitionArg>,
+        /// The model that proposes the plans, as you declare it (approved and sealed with each
+        /// plan).
+        #[arg(long)]
+        ai_model: String,
+        /// An approver's .pub file (repeatable): a lock runs only with an approval one of
+        /// them signed.
+        #[arg(long, required = true)]
+        trust: Vec<PathBuf>,
+    },
     /// Benchmark every parser for pipeline readiness.
     Bench {
         /// Also run the checks over this evidence (folder or image; repeatable).
@@ -434,6 +460,33 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Plan { what } => plan_command(what, &catalog),
+        Command::Mcp {
+            evidence,
+            case_dir,
+            host,
+            acquisition,
+            ai_model,
+            trust,
+        } => {
+            if is_inside(&case_dir, &evidence) {
+                eprintln!("the case directory must not be inside the evidence");
+                return Ok(ExitCode::FAILURE);
+            }
+            frnsc_pipeline::mcp::serve(
+                frnsc_pipeline::mcp::McpOptions {
+                    evidence,
+                    case_dir,
+                    host,
+                    acquisition: acquisition.map(Into::into),
+                    ai_model,
+                    trust,
+                },
+                catalog,
+                std::io::stdin().lock(),
+                Box::new(std::io::stdout()),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Bench {
             evidence: paths,
             out,
