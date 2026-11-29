@@ -11,6 +11,9 @@
 //!   reported as a pass/fail matrix.
 //! * [`manifest`]: `manifest.json`, the components a run used and the sha256 of every file it
 //!   wrote, so two runs can be checked to reproduce each other ([`digest`] provides the sha256).
+//! * [`plan`]: plans and locks (forensic-rs ADR-0006): a plan names parsers and
+//!   ForensicArtifacts definitions, a lock resolves it against one case with every input's
+//!   sha256, and a locked run reads only what its lock names.
 //! * [`store`]: file-backed stores in the run's work directory, so provenance does not stay
 //!   resident (forensic-rs ADR-0008).
 //! * [`skip`]: why a parser did not run — recomputes the reason `can_parse`'s bare `bool`
@@ -24,6 +27,7 @@ pub mod evidence;
 pub mod fixtures;
 pub mod kb;
 pub mod manifest;
+pub mod plan;
 pub mod readiness;
 pub mod run;
 pub mod skip;

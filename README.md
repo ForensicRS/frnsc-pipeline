@@ -51,6 +51,24 @@ cargo run --release -p frnsc-pipeline -- bench --evidence path/to/C --evidence v
 `--host` is required because the host name is analyst input and the tool never guesses it.
 `--acquisition` defaults to `image-read` for an image and `remote-collection` for a folder.
 
+## Plans
+
+A plan names what to run by parser and ForensicArtifacts definition, never by path
+(forensic-rs `docs/adr/0006-plan-and-lock.md`):
+
+```json
+{ "plan_version": 1,
+  "tasks": [ { "parser": "windows.evtx",
+               "select": [ { "definition": "WindowsXMLEventLogSecurity" } ] } ],
+  "analyzers": [] }
+```
+
+```sh
+cargo run --release -p frnsc-pipeline -- plan schema              # the JSON Schema of a plan
+cargo run --release -p frnsc-pipeline -- plan init --out plan.json
+cargo run --release -p frnsc-pipeline -- plan validate plan.json
+```
+
 ## Pipeline-readiness benchmark
 
 `bench` runs every parser of the catalog alone, over these corpora:

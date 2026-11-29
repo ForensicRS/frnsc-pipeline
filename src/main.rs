@@ -9,6 +9,8 @@ use forensic_rs::prelude::*;
 use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::fixtures::{self, Corpus, CorpusKind};
 use frnsc_pipeline::kb::{KbReport, Status};
+use frnsc_pipeline::plan::model::Plan;
+use frnsc_pipeline::plan::validate;
 use frnsc_pipeline::run::{self, RunOptions};
 use frnsc_pipeline::{evidence, readiness};
 
@@ -51,6 +53,11 @@ enum Command {
         #[command(subcommand)]
         what: Option<CatalogCommand>,
     },
+    /// Plans (what to run, by ForensicArtifacts definition) and their checks.
+    Plan {
+        #[command(subcommand)]
+        what: PlanCommand,
+    },
     /// Benchmark every parser for pipeline readiness.
     Bench {
         /// Also run the checks over this evidence (folder or image; repeatable).
@@ -65,6 +72,23 @@ enum Command {
         /// Exit with status 1 when any parser fails a check.
         #[arg(long)]
         strict: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum PlanCommand {
+    /// Print the plan format as a JSON Schema: what an AI is given to propose a plan.
+    Schema,
+    /// Write a plan with every plannable parser and analyzer, to cut down from.
+    Init {
+        /// Where to write the plan (stdout when omitted).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Check a plan against this build: parsers, definitions and analyzers.
+    Validate {
+        /// The plan file.
+        plan: PathBuf,
     },
 }
 
@@ -247,6 +271,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Plan { what } => plan_command(what, &catalog),
         Command::Bench {
             evidence: paths,
             out,
@@ -290,6 +315,45 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             } else {
                 ExitCode::SUCCESS
             })
+        }
+    }
+}
+
+fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode> {
+    match what {
+        PlanCommand::Schema => {
+            let schema =
+                Plan::schema().to_json_schema(forensic_rs::capabilities::BytesEncoding::Base16);
+            let text = serde_json::to_string_pretty(&schema)
+                .map_err(|e| ForensicError::other("plan", e.to_string()))?;
+            println!("{text}");
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Init { out } => {
+            let text = Plan::init(catalog)?.to_json();
+            match out {
+                Some(path) => std::fs::write(path, text)?,
+                None => print!("{text}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Validate { plan } => {
+            let plan = Plan::from_json(&std::fs::read_to_string(plan)?)?;
+            let problems = validate::validate(&plan, catalog, &frnsc_artifacts::CATALOG);
+            for p in &problems {
+                eprintln!("{p}");
+            }
+            if problems.is_empty() {
+                println!(
+                    "valid: {} task(s), {} analyzer(s), {}",
+                    plan.tasks.len(),
+                    plan.analyzers.len(),
+                    plan.digest()
+                );
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::FAILURE)
+            }
         }
     }
 }
