@@ -6,7 +6,7 @@ use forensic_rs::capabilities::{CapabilityValue, ValueSchema, ValueType};
 use forensic_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{plan_error, sha256_of};
+use super::plan_error;
 use crate::catalog::Catalog;
 use crate::kb;
 
@@ -21,8 +21,8 @@ pub struct Plan {
     pub plan_version: u32,
     /// One task per parser; each parser appears at most once.
     pub tasks: Vec<Task>,
-    /// Analyzers to run over the tasks' records, by name.
-    #[serde(default)]
+    /// Analyzers to run over the tasks' records, by name (may be empty). Required, like every
+    /// field, so the plan's own JSON and its parsed form have the same digest.
     pub analyzers: Vec<String>,
 }
 
@@ -69,10 +69,13 @@ impl Plan {
         text
     }
 
-    /// `sha256:<hex>` of the plan's compact JSON: two plans that mean the same thing (the same
-    /// tasks in the same order) have the same digest whatever their whitespace.
+    /// `sha256:<hex>` of the plan's canonical JSON (`frnsc_plan::canonical`, a strict subset
+    /// of RFC 8785): whitespace and member order do not change it, and any program can recompute
+    /// it from the plan file alone (`frnsc_plan::canonical::digest_json`).
     pub fn digest(&self) -> String {
-        sha256_of(&serde_json::to_vec(self).expect("a plan always serializes"))
+        let value = serde_json::to_value(self).expect("a plan always serializes");
+        // Only strings, arrays, objects and a u32: always inside the canonical subset.
+        frnsc_plan::canonical::digest(&value).expect("a plan is always canonicalizable")
     }
 
     /// Every parser that can be planned, with every definition it declares, plus every analyzer.
@@ -148,11 +151,11 @@ impl Plan {
                                 .map(|name| CapabilityValue::Text(text_owned(name))),
                         ),
                     )
-                    .description("Analyzers to run over the tasks' records")
-                    .default_value(CapabilityValue::Array(Vec::new())),
+                    .description("Analyzers to run over the tasks' records (may be empty)"),
                 )
                 .required("plan_version")
-                .required("tasks"),
+                .required("tasks")
+                .required("analyzers"),
         )
         .description("A forensic-rs plan: parsers over ForensicArtifacts definitions")
     }
@@ -205,6 +208,11 @@ mod tests {
         assert_eq!(back, plan);
         let compact = serde_json::to_string(&plan).unwrap();
         assert_eq!(Plan::from_json(&compact).unwrap().digest(), plan.digest());
+        // The digest is the canonical JSON's, so the plan file alone gives it too.
+        assert_eq!(
+            frnsc_plan::canonical::digest_json(text.as_bytes()).unwrap(),
+            plan.digest()
+        );
     }
 
     #[test]

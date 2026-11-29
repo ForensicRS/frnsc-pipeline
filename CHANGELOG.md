@@ -45,3 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest and summary are unchanged. Over the Unizar W10-PC5 triage, the 28-task plan gives
   byte-identical manifests on two runs, no refused open, and the same record count as a plain
   run for every planned parser.
+- A plan's digest is the sha256 of its canonical JSON (frnsc-plan's strict RFC 8785 subset), so
+  any program can recompute it from the plan file; it was serde's compact output. `analyzers`
+  is now a required plan field (it may be empty), so a plan file and its parsed form always
+  have the same digest. Locks made before this change name the old digest and must be made
+  again.
+- Depends on frnsc-plan (not on crates.io yet; patched to a local checkout or, in CI, to
+  GitHub).
