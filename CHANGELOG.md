@@ -52,3 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again.
 - Depends on frnsc-plan (not on crates.io yet; patched to a local checkout or, in CI, to
   GitHub).
+- Seals (forensic-rs ADR-0007, through frnsc-plan). `plan keygen --out <stem>` makes an Ed25519
+  examiner key. `plan seal --plan --lock --run --key --out` signs a DSSE seal of a locked run
+  (the plan, lock and manifest digests, the engine, and the proposer: a person by default, or
+  `--ai-model <id> --prompt-file <file>`, of which only the sha256 is sealed; `--after <seal>`
+  chains it to an earlier seal). It refuses a run whose outputs or digest chain do not hold
+  together. `plan cosign <seal> ... --key` adds a reviewer's signature.

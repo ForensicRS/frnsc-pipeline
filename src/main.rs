@@ -15,6 +15,10 @@ use frnsc_pipeline::plan::resolve::{self, LockOptions};
 use frnsc_pipeline::plan::validate;
 use frnsc_pipeline::run::{self, RunOptions};
 use frnsc_pipeline::{evidence, readiness};
+use frnsc_plan::dsse::Envelope;
+use frnsc_plan::keys::ExaminerKey;
+use frnsc_plan::run::RunFiles;
+use frnsc_plan::statement::Proposer;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -91,6 +95,54 @@ enum PlanCommand {
     Validate {
         /// The plan file.
         plan: PathBuf,
+    },
+    /// Make an Ed25519 examiner key: <OUT>.key (secret, mode 0600) and <OUT>.pub.
+    Keygen {
+        /// Path stem for the two files.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Seal a locked run: sign the digests of its plan, lock and manifest (a DSSE envelope).
+    /// Refuses a run whose outputs or digest chain do not hold together.
+    Seal {
+        /// The plan file the lock was made from.
+        #[arg(long)]
+        plan: PathBuf,
+        /// The lock file the run ran.
+        #[arg(long)]
+        lock: PathBuf,
+        /// The run's output directory (with manifest.json).
+        #[arg(long)]
+        run: PathBuf,
+        /// The examiner's .key file.
+        #[arg(long)]
+        key: PathBuf,
+        /// The plan was proposed by this model (default: proposed by a person).
+        #[arg(long, requires = "prompt_file")]
+        ai_model: Option<String>,
+        /// The prompt the model was given; only its sha256 is sealed.
+        #[arg(long, requires = "ai_model")]
+        prompt_file: Option<PathBuf>,
+        /// The seal of the run this plan follows from (chains the seals).
+        #[arg(long)]
+        after: Option<PathBuf>,
+        /// Where to write the seal.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Add a reviewer's signature to a seal, after checking it seals exactly these files.
+    Cosign {
+        /// The seal file, updated in place.
+        seal: PathBuf,
+        #[arg(long)]
+        plan: PathBuf,
+        #[arg(long)]
+        lock: PathBuf,
+        #[arg(long)]
+        run: PathBuf,
+        /// The reviewer's .key file.
+        #[arg(long)]
+        key: PathBuf,
     },
     /// Run a lock: refuse on any difference from the evidence or this build, then read only
     /// the locked files.
@@ -491,6 +543,82 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             }
             Ok(ExitCode::SUCCESS)
         }
+        PlanCommand::Keygen { out } => {
+            let key = ExaminerKey::generate();
+            let (secret, public) = key.write_files(&out).map_err(seal_error)?;
+            println!(
+                "{} -> {} (secret, keep it private), {}",
+                key.key_id(),
+                secret.display(),
+                public.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Seal {
+            plan,
+            lock,
+            run,
+            key,
+            ai_model,
+            prompt_file,
+            after,
+            out,
+        } => {
+            let key = ExaminerKey::read(&key).map_err(seal_error)?;
+            let proposer = match (ai_model, prompt_file) {
+                (Some(model), Some(prompt)) => Proposer::Ai {
+                    model,
+                    prompt: frnsc_plan::digest::sha256_file(&prompt)?,
+                },
+                _ => Proposer::Human,
+            };
+            let after = match after {
+                Some(path) => Some(frnsc_plan::digest::sha256_file(&path)?),
+                None => None,
+            };
+            let (plan, lock) = (std::fs::read(plan)?, std::fs::read(lock)?);
+            let files = RunFiles {
+                plan: &plan,
+                lock: &lock,
+                run_dir: &run,
+            };
+            let envelope =
+                frnsc_plan::seal::seal(&files, proposer, after, &key).map_err(seal_error)?;
+            let bytes = envelope.to_json().map_err(seal_error)?;
+            std::fs::write(&out, &bytes)?;
+            println!(
+                "sealed by {} -> {} ({})",
+                key.key_id(),
+                out.display(),
+                frnsc_plan::digest::sha256(&bytes)
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Cosign {
+            seal,
+            plan,
+            lock,
+            run,
+            key,
+        } => {
+            let key = ExaminerKey::read(&key).map_err(seal_error)?;
+            let mut envelope = Envelope::from_json(&std::fs::read(&seal)?).map_err(seal_error)?;
+            let (plan, lock) = (std::fs::read(plan)?, std::fs::read(lock)?);
+            let files = RunFiles {
+                plan: &plan,
+                lock: &lock,
+                run_dir: &run,
+            };
+            frnsc_plan::seal::cosign(&mut envelope, &files, &key).map_err(seal_error)?;
+            std::fs::write(&seal, envelope.to_json().map_err(seal_error)?)?;
+            println!(
+                "co-signed by {} -> {} ({} signature(s))",
+                key.key_id(),
+                seal.display(),
+                envelope.signatures.len()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
         PlanCommand::Validate { plan } => {
             let plan = Plan::from_json(&std::fs::read_to_string(plan)?)?;
             let problems = validate::validate(&plan, catalog, &frnsc_artifacts::CATALOG);
@@ -510,6 +638,10 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             }
         }
     }
+}
+
+fn seal_error(e: frnsc_plan::SealError) -> ForensicError {
+    ForensicError::other("seal", e.to_string())
 }
 
 /// Whether `path` is `root` or below it, comparing absolute paths (the deepest existing
