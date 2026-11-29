@@ -84,6 +84,22 @@ writing nothing, on any difference. It then reads only the locked files: opening
 file is refused and reported (`summary.json` `lock`, and a `ReadOutsideLock` finding). The run
 is serial and its manifest names the plan and the lock.
 
+## Seals
+
+A seal signs a locked run (forensic-rs `docs/adr/0007-sealing.md`, implemented in frnsc-plan):
+a DSSE envelope around the digests of the plan, the lock and the run's manifest, the engine,
+and who proposed the plan. Verifying it needs no AI and no network.
+
+```sh
+cargo run --release -p frnsc-pipeline -- plan keygen --out examiner          # examiner.key (0600), examiner.pub
+cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --out seal.json
+cargo run --release -p frnsc-pipeline -- plan cosign seal.json --plan plan.json --lock plan.lock.json --run out/ --key reviewer.key
+cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json --lock plan.lock.json --run out/ --trust examiner.pub --evidence path/to/C
+```
+
+`plan seal` takes `--ai-model <id> --prompt-file <file>` for an AI-proposed plan (only the
+prompt's sha256 is sealed) and `--after <seal>` to chain it to an earlier seal.
+
 ## Pipeline-readiness benchmark
 
 `bench` runs every parser of the catalog alone, over these corpora:

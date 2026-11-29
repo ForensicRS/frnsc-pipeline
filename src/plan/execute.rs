@@ -222,3 +222,55 @@ fn refuse_if_any(problems: &[String]) -> ForensicResult<()> {
         listed.join("\n")
     )))
 }
+
+/// The engine's part of verifying a seal (forensic-rs ADR-0007): runs the lock (`lock_bytes`)
+/// again over `evidence` into `work_dir/rerun`, and compares the new `manifest.json` with the
+/// sealed run's (`run_dir/manifest.json`) byte for byte. `run_lock` re-checks the inventory and
+/// every input hash first, so this also proves the evidence still matches the lock. The work
+/// directory is removed afterwards. Never fails as a function: a failure is a failed check.
+pub fn rerun_check(
+    lock_bytes: &[u8],
+    run_dir: &std::path::Path,
+    evidence: &Evidence,
+    catalog: &Catalog,
+    work_dir: &std::path::Path,
+) -> frnsc_plan::run::Check {
+    let outcome = (|| -> Result<Vec<String>, String> {
+        let lock =
+            Lock::from_json(&String::from_utf8_lossy(lock_bytes)).map_err(|e| e.to_string())?;
+        let digest = frnsc_plan::digest::sha256(lock_bytes);
+        let out = work_dir.join("rerun");
+        if out.exists() {
+            fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
+        }
+        run_lock(
+            &lock,
+            &digest,
+            evidence,
+            catalog,
+            &RunOptions {
+                out_dir: out.clone(),
+                work_dir: Some(work_dir.join("rerun-work")),
+                host: lock.host.clone(),
+                parallel: false,
+                workers: None,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let manifest = crate::manifest::MANIFEST_FILE;
+        let again = fs::read(out.join(manifest)).map_err(|e| e.to_string())?;
+        let sealed = fs::read(run_dir.join(manifest)).map_err(|e| e.to_string())?;
+        Ok(if again == sealed {
+            Vec::new()
+        } else {
+            vec!["re-running the lock gives a different manifest".to_string()]
+        })
+    })();
+    let _ = fs::remove_dir_all(work_dir);
+    let problems = outcome.unwrap_or_else(|e| vec![format!("the re-run did not complete: {e}")]);
+    frnsc_plan::run::Check::new(
+        "rerun",
+        problems,
+        "re-running the lock over the evidence gives the sealed manifest, byte for byte",
+    )
+}

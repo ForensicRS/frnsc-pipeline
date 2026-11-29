@@ -3,59 +3,13 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
-
-use common::TempDir;
+use common::{collection, lock_of, run_lock_into, security_plan, TempDir, LOGS};
 use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::evidence;
 use frnsc_pipeline::manifest::MANIFEST_FILE;
 use frnsc_pipeline::plan::lock::Lock;
-use frnsc_pipeline::plan::model::{Plan, Selector, Task, PLAN_VERSION};
 use frnsc_pipeline::plan::resolve::{lock, LockOptions};
 use frnsc_pipeline::run::RunOptions;
-
-const LOGS: &str = "Windows/System32/winevt/Logs";
-
-/// `<root>/case/C` with a Security and a System log and an unrelated text file.
-fn collection(root: &Path, security: &[u8]) -> PathBuf {
-    let c = root.join("case").join("C");
-    std::fs::create_dir_all(c.join(LOGS)).unwrap();
-    std::fs::write(c.join(LOGS).join("Security.evtx"), security).unwrap();
-    std::fs::write(
-        c.join(LOGS).join("System.evtx"),
-        frnsc_winevt::fixtures::evtx_file("System"),
-    )
-    .unwrap();
-    std::fs::write(c.join("Windows").join("notes.txt"), b"not evidence").unwrap();
-    c
-}
-
-fn security_plan() -> Plan {
-    Plan {
-        plan_version: PLAN_VERSION,
-        tasks: vec![Task {
-            parser: "windows.evtx".into(),
-            select: vec![Selector::Definition("WindowsXMLEventLogSecurity".into())],
-        }],
-        analyzers: vec![],
-    }
-}
-
-fn lock_of(plan: &Plan, evidence_dir: &Path, work: &Path) -> Lock {
-    let catalog = Catalog::standard();
-    let ev = evidence::open(evidence_dir, &catalog, None).unwrap();
-    lock(
-        plan,
-        &ev,
-        &catalog,
-        &LockOptions {
-            host: "TEST-HOST".into(),
-            acquisition: None,
-            work_dir: work.join("lock-work"),
-        },
-    )
-    .unwrap()
-}
 
 #[test]
 fn a_lock_names_only_the_selected_files_with_their_hashes() {
@@ -168,25 +122,6 @@ fn a_plan_that_does_not_validate_is_not_locked() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("no such parser"), "{err}");
-}
-
-fn run_lock_into(lock: &Lock, evidence_dir: &Path, out: &Path) -> frnsc_pipeline::run::RunSummary {
-    let catalog = Catalog::standard();
-    let ev = evidence::open(evidence_dir, &catalog, None).unwrap();
-    frnsc_pipeline::plan::execute::run_lock(
-        lock,
-        &lock.digest(),
-        &ev,
-        &catalog,
-        &RunOptions {
-            out_dir: out.to_path_buf(),
-            work_dir: None,
-            host: lock.host.clone(),
-            parallel: false,
-            workers: None,
-        },
-    )
-    .unwrap()
 }
 
 #[test]

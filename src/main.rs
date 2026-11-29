@@ -16,7 +16,7 @@ use frnsc_pipeline::plan::validate;
 use frnsc_pipeline::run::{self, RunOptions};
 use frnsc_pipeline::{evidence, readiness};
 use frnsc_plan::dsse::Envelope;
-use frnsc_plan::keys::ExaminerKey;
+use frnsc_plan::keys::{ExaminerKey, PublicKey};
 use frnsc_plan::run::RunFiles;
 use frnsc_plan::statement::Proposer;
 
@@ -143,6 +143,29 @@ enum PlanCommand {
         /// The reviewer's .key file.
         #[arg(long)]
         key: PathBuf,
+    },
+    /// Verify a seal without AI or network: its signatures, the plan -> lock -> manifest chain,
+    /// every output, and (with --evidence) a re-run of the lock compared byte for byte.
+    Verify {
+        /// The seal file.
+        seal: PathBuf,
+        #[arg(long)]
+        plan: PathBuf,
+        #[arg(long)]
+        lock: PathBuf,
+        /// The sealed run's output directory.
+        #[arg(long)]
+        run: PathBuf,
+        /// A trusted examiner's .pub file (repeatable).
+        #[arg(long, required = true)]
+        trust: Vec<PathBuf>,
+        /// Also re-run the lock over this evidence and compare manifests.
+        #[arg(long)]
+        evidence: Option<PathBuf>,
+        /// Scratch directory for the re-run (default: <SEAL>.verify-work). Never inside the
+        /// evidence; removed afterwards.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
     },
     /// Run a lock: refuse on any difference from the evidence or this build, then read only
     /// the locked files.
@@ -618,6 +641,78 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 envelope.signatures.len()
             );
             Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Verify {
+            seal,
+            plan,
+            lock,
+            run,
+            trust,
+            evidence: evidence_path,
+            work_dir,
+        } => {
+            let trusted = trust
+                .iter()
+                .map(|p| PublicKey::read(p))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(seal_error)?;
+            let (seal_bytes, plan, lock) = (
+                std::fs::read(&seal)?,
+                std::fs::read(plan)?,
+                std::fs::read(lock)?,
+            );
+            let files = RunFiles {
+                plan: &plan,
+                lock: &lock,
+                run_dir: &run,
+            };
+            let mut report = frnsc_plan::verify::verify(&seal_bytes, &files, &trusted);
+            if let Some(input) = evidence_path {
+                let scratch = work_dir.unwrap_or_else(|| {
+                    let mut name = seal.clone().into_os_string();
+                    name.push(".verify-work");
+                    PathBuf::from(name)
+                });
+                if is_inside(&scratch, &input) {
+                    eprintln!("the work directory must not be inside the evidence");
+                    return Ok(ExitCode::FAILURE);
+                }
+                let parsed = Lock::from_json(&String::from_utf8_lossy(&lock))?;
+                let acquisition = match &parsed.acquisition {
+                    Some(name) => Some(
+                        AcquisitionArg::from_str(name, false)
+                            .map_err(|e| ForensicError::other("plan", e))?
+                            .into(),
+                    ),
+                    None => None,
+                };
+                let ev = evidence::open(&input, catalog, acquisition)?;
+                report.push(frnsc_pipeline::plan::execute::rerun_check(
+                    &lock, &run, &ev, catalog, &scratch,
+                ));
+            }
+            if let Some(s) = &report.statement {
+                let proposer = match &s.proposer {
+                    Proposer::Human => "a person".to_string(),
+                    Proposer::Ai { model, prompt } => format!("{model} (prompt {prompt})"),
+                };
+                println!("seal of plan {} proposed by {proposer}", s.plan);
+            }
+            for c in &report.checks {
+                println!(
+                    "{} {:<10} {}",
+                    if c.ok { "ok  " } else { "FAIL" },
+                    c.name,
+                    c.detail
+                );
+            }
+            if report.passed() {
+                println!("VERIFIED");
+                Ok(ExitCode::SUCCESS)
+            } else {
+                println!("NOT VERIFIED");
+                Ok(ExitCode::FAILURE)
+            }
         }
         PlanCommand::Validate { plan } => {
             let plan = Plan::from_json(&std::fs::read_to_string(plan)?)?;

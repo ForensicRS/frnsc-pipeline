@@ -58,3 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--ai-model <id> --prompt-file <file>`, of which only the sha256 is sealed; `--after <seal>`
   chains it to an earlier seal). It refuses a run whose outputs or digest chain do not hold
   together. `plan cosign <seal> ... --key` adds a reviewer's signature.
+- `plan verify <seal> --plan --lock --run --trust <pub>...` checks a seal with no AI and no
+  network, printing each check: envelope, signatures (by trusted keys), digests, chain, outputs.
+  With `--evidence <input>` it also re-runs the lock (`plan::execute::rerun_check`, in a work
+  directory it removes) and requires the new manifest to equal the sealed one byte for byte,
+  which also re-checks the inventory and every input hash. Over the Unizar W10-PC5 triage:
+  2.6 s at 7 MB peak for the files, 16.7 s at 25 MB with the re-run; one flipped output byte
+  fails only `outputs`.
