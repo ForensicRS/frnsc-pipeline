@@ -75,6 +75,15 @@ the digest of each source's inventory, the hive files the registry backend reads
 component at its version, the knowledge-base commit and the sha256 of the engine's
 `Cargo.lock`. The same plan over the same evidence gives the same lock, byte for byte.
 
+```sh
+cargo run --release -p frnsc-pipeline -- plan run plan.lock.json --input path/to/C --out out/
+```
+
+`plan run` checks everything the lock names against the evidence and the build and refuses,
+writing nothing, on any difference. It then reads only the locked files: opening any other
+file is refused and reported (`summary.json` `lock`, and a `ReadOutsideLock` finding). The run
+is serial and its manifest names the plan and the lock.
+
 ## Pipeline-readiness benchmark
 
 `bench` runs every parser of the catalog alone, over these corpora:

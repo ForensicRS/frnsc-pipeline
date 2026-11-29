@@ -117,10 +117,45 @@ pub struct SourceSummary {
     pub errors_by_kind: std::collections::BTreeMap<String, u64>,
     /// What the source's inventory listed.
     pub inventory: InventorySummary,
+    /// For a locked run: what its view of the source refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock: Option<LockSummary>,
+}
+
+/// What a locked run's view of a source refused (`crate::plan::fs::LockedFs`): opens of files
+/// that exist on the source but are not in the lock.
+#[derive(Debug, Clone, Serialize)]
+pub struct LockSummary {
+    /// Opens of an existing file the lock does not name, refused as "not found".
+    pub denied_total: u64,
+    /// The first of those paths, in path order.
+    pub denied: Vec<String>,
+}
+
+/// A run narrowed to a lock (`crate::plan::execute`): its plan and lock digests and, per source
+/// in evidence order, what the run may read.
+pub(crate) struct RunLock {
+    pub plan: String,
+    pub lock: String,
+    pub sources: Vec<SourceLock>,
+}
+
+/// One source of a locked run.
+pub(crate) struct SourceLock {
+    /// The source with its filesystem replaced by the locked view, and its registry and
+    /// integrity findings rebuilt over that view.
+    pub view: EvidenceSource,
+    pub fs: Arc<crate::plan::fs::LockedFs>,
+    /// The inventory listed and checked against the lock before the run.
+    pub inventory_file: PathBuf,
+    pub inventory_summary: InventorySummary,
+    /// The locked tasks' parser ids.
+    pub parsers: Vec<String>,
+    pub correlator: bool,
 }
 
 /// Counts of a source's inventory (`inventory.jsonl`).
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct InventorySummary {
     pub files: u64,
     pub directories: u64,
@@ -202,6 +237,22 @@ pub fn run(
     catalog: &Catalog,
     opts: &RunOptions,
 ) -> ForensicResult<RunSummary> {
+    run_with(evidence, catalog, opts, None)
+}
+
+/// [`run`], narrowed to a lock when `lock` is given (serial only).
+pub(crate) fn run_with(
+    evidence: &Evidence,
+    catalog: &Catalog,
+    opts: &RunOptions,
+    lock: Option<&RunLock>,
+) -> ForensicResult<RunSummary> {
+    if lock.is_some() && opts.parallel {
+        return Err(ForensicError::other(
+            "plan",
+            "a locked run is serial: parallel output is not reproducible yet".to_string(),
+        ));
+    }
     fs::create_dir_all(&opts.out_dir)?;
     let resolver = Arc::new(catalog.resolver(None));
     let work = WorkDir::open(opts)?;
@@ -213,10 +264,11 @@ pub fn run(
         let dir = opts.out_dir.join(&dir_name);
         fs::create_dir_all(&dir)?;
         let store = work.provenance_store(&dir_name)?;
+        let source_lock = lock.map(|l| &l.sources[index]);
         let (mut summary, used) = if opts.parallel {
             run_parallel(source, catalog, &resolver, opts, &dir, store)?
         } else {
-            run_serial(source, catalog, &resolver, opts, &dir, store)?
+            run_serial(source, catalog, &resolver, opts, &dir, store, source_lock)?
         };
         summary.dir = dir_name;
         components.extend(used);
@@ -240,7 +292,11 @@ pub fn run(
     drop(w);
     work.finish()?;
     // Last: it hashes everything written above.
-    RunManifest::build(&opts.out_dir, catalog, mode, components)?.write(&opts.out_dir)?;
+    let mut manifest = RunManifest::build(&opts.out_dir, catalog, mode, components)?;
+    if let Some(l) = lock {
+        manifest = manifest.with_lock(l.plan.clone(), l.lock.clone());
+    }
+    manifest.write(&opts.out_dir)?;
     Ok(summary)
 }
 
@@ -329,9 +385,35 @@ fn run_serial(
     opts: &RunOptions,
     dir: &Path,
     store: ProvenanceStore,
+    lock: Option<&SourceLock>,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
-    let registry = catalog.parser_registry()?;
-    let (inventory, inventory_summary) = inventory(source, resolver, dir)?;
+    let (registry, source, inventory, inventory_summary) = match lock {
+        None => {
+            let (inventory, summary) = inventory(source, resolver, dir)?;
+            (catalog.parser_registry()?, source, inventory, summary)
+        }
+        Some(l) => {
+            // The listing checked against the lock is the one written out. Moved, not copied:
+            // nothing of the check may be left in the work directory for the manifest to hash
+            // when that directory is inside the output.
+            let path = dir.join("inventory.jsonl");
+            if fs::rename(&l.inventory_file, &path).is_err() {
+                fs::copy(&l.inventory_file, &path)?;
+                fs::remove_file(&l.inventory_file)?;
+            }
+            let file = crate::store::inventory::FileInventory::open(&path)?;
+            let all = catalog.parser_registry()?;
+            let mut registry = ParserRegistry::new();
+            for id in &l.parsers {
+                let parser = all.get(id).ok_or_else(|| {
+                    ForensicError::other("plan", format!("no parser {id} in this build"))
+                })?;
+                registry.register(Arc::clone(parser))?;
+            }
+            let inventory: Arc<dyn forensic_rs::inventory::Inventory> = Arc::new(file);
+            (registry, &l.view, inventory, l.inventory_summary.clone())
+        }
+    };
     let sources = source.sources(resolver).with_inventory(inventory);
     let extra_findings: Vec<Finding> = no_catalog_finding(registry.descriptors(), &sources)
         .into_iter()
@@ -339,10 +421,13 @@ fn run_serial(
     let out = outputs(dir, source, &extra_findings)?;
     let ctx = context(opts, store);
     let store = ctx.provenance_store();
-    let mut pipeline = TriagePipeline::builder()
+    let mut builder = TriagePipeline::builder()
         .context(ctx)
-        .parsers_from(&registry)
-        .analyzer(Box::new(ExecutionCorrelator::new()))
+        .parsers_from(&registry);
+    if lock.is_none_or(|l| l.correlator) {
+        builder = builder.analyzer(Box::new(ExecutionCorrelator::new()));
+    }
+    let mut pipeline = builder
         .sink(Box::new(
             ProvenanceJsonlSink::new(out.timeline, out.provenance, store).with_tool_version(
                 concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION")),
@@ -353,6 +438,12 @@ fn run_serial(
         .build()?;
     let components = pipeline.components();
     let result = pipeline.run(&sources)?;
+    // The sinks own the output files: release them before appending to the findings.
+    drop(pipeline);
+    let (lock_summary, lock_findings) = match lock {
+        Some(l) => denied_summary(l, dir)?,
+        None => (None, 0),
+    };
     let parsers_skipped = result
         .parsers_skipped
         .into_iter()
@@ -381,13 +472,47 @@ fn run_serial(
         records: result.items_processed,
         findings: result.findings_count
             + source.findings.len() as u64
-            + extra_findings.len() as u64,
+            + extra_findings.len() as u64
+            + lock_findings,
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
         inventory: inventory_summary,
+        lock: lock_summary,
     };
     Ok((summary, components))
+}
+
+/// What the locked view refused, for the summary, and as one finding appended to
+/// `<dir>/findings.jsonl` when it refused anything. Deterministic: the view refuses by path
+/// alone, whatever is on the evidence.
+fn denied_summary(lock: &SourceLock, dir: &Path) -> ForensicResult<(Option<LockSummary>, u64)> {
+    let (total, sample) = lock.fs.denied();
+    let summary = LockSummary {
+        denied_total: total,
+        denied: sample.clone(),
+    };
+    if total == 0 {
+        return Ok((Some(summary), 0));
+    }
+    let finding = Finding::new(
+        FindingSeverity::Medium,
+        FindingCategory::Other("ReadOutsideLock".to_string()),
+        format!("{total} open(s) of a file the lock does not name were refused"),
+    )
+    .with_description(format!(
+        "A locked run reads only the files its lock names. These files exist on the source \
+         (its inventory, checked against the lock, lists them) but are not in the lock, so \
+         their opens were answered \"not found\". If one of them matters, add the definition \
+         that names it to the plan and lock it again. First {} in path order: {}",
+        sample.len(),
+        sample.join(", ")
+    ));
+    let mut findings = OpenOptions::new()
+        .append(true)
+        .open(dir.join("findings.jsonl"))?;
+    write_finding(&mut findings, &finding)?;
+    Ok((Some(summary), 1))
 }
 
 /// One task per parser, except the parsers the correlator needs: those run together in one
@@ -475,6 +600,7 @@ fn run_parallel(
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
         inventory: inventory_summary,
+        lock: None,
     };
     Ok((summary, components))
 }

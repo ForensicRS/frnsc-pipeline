@@ -38,6 +38,12 @@ pub struct RunManifest {
     /// `docs/adr/0005-determinism-contract.md`). Only a reproducible manifest can back a
     /// sealed result.
     pub reproducible: bool,
+    /// For a locked run: the digest of the plan it ran (forensic-rs ADR-0006).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// For a locked run: the sha256 of the lock file it ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock: Option<String>,
     /// Every parser, analyzer, sink and format factory that took part, with its version.
     pub components: BTreeSet<ComponentRef>,
     /// Trait backends the evidence layer builds sources from (e.g. the hive `Registry`). They
@@ -81,10 +87,19 @@ impl RunManifest {
             kb_commit: frnsc_artifacts::KB_COMMIT,
             mode,
             reproducible: mode == "serial",
+            plan: None,
+            lock: None,
             components,
             backends,
             outputs: hash_outputs(out_dir)?,
         })
+    }
+
+    /// Names the plan and lock a locked run ran.
+    pub fn with_lock(mut self, plan: String, lock: String) -> Self {
+        self.plan = Some(plan);
+        self.lock = Some(lock);
+        self
     }
 
     /// Writes the manifest as pretty JSON to `<out_dir>/manifest.json`.

@@ -28,3 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inputs. The same plan over the same evidence gives a byte-identical lock wherever the
   evidence sits; a file no task selects changes it only if its path or size does. A selector
   that matches a directory is listed under the task's `directories`, not locked.
+- A lock also names each located file's companions: the files the format crates' file-set
+  factories (`EseLogSetFactory`, `SqliteWalSetFactory`) group with it by name, such as an ESE
+  database's logs and checkpoint or a SQLite database's `-wal`/`-journal`/`-shm`, which the
+  parsers replay. They are locked as inputs with `companion_of`, and the two factories are
+  locked as components.
+- Locked runs (forensic-rs ADR-0006). `plan run <lock> --input <evidence> --out <dir>` refuses,
+  before writing anything, when the engine, the knowledge-base commit, a component version,
+  the host, the sources, a source's inventory digest, or any input's size or sha256 differs from
+  the lock. Then it runs the locked tasks (and the plan's analyzers) serially over a view of each
+  source that reads only the locked files: listings and metadata are whole (the verified
+  inventory fixes them), but opening an existing file the lock does not name is refused as "not
+  found", counted, and reported in `summary.json` (`lock.denied_total`, the first 100 paths)
+  and as one `ReadOutsideLock` finding. The hive registry is rebuilt over that view. The
+  manifest names the plan digest and the lock's sha256 (`plan`, `lock`); a plain `run`'s
+  manifest and summary are unchanged. Over the Unizar W10-PC5 triage, the 28-task plan gives
+  byte-identical manifests on two runs, no refused open, and the same record count as a plain
+  run for every planned parser.

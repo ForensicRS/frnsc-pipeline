@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 use common::TempDir;
 use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::evidence;
+use frnsc_pipeline::manifest::MANIFEST_FILE;
 use frnsc_pipeline::plan::lock::Lock;
 use frnsc_pipeline::plan::model::{Plan, Selector, Task, PLAN_VERSION};
 use frnsc_pipeline::plan::resolve::{lock, LockOptions};
+use frnsc_pipeline::run::RunOptions;
 
 const LOGS: &str = "Windows/System32/winevt/Logs";
 
@@ -166,4 +168,119 @@ fn a_plan_that_does_not_validate_is_not_locked() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("no such parser"), "{err}");
+}
+
+fn run_lock_into(lock: &Lock, evidence_dir: &Path, out: &Path) -> frnsc_pipeline::run::RunSummary {
+    let catalog = Catalog::standard();
+    let ev = evidence::open(evidence_dir, &catalog, None).unwrap();
+    frnsc_pipeline::plan::execute::run_lock(
+        lock,
+        &lock.digest(),
+        &ev,
+        &catalog,
+        &RunOptions {
+            out_dir: out.to_path_buf(),
+            work_dir: None,
+            host: lock.host.clone(),
+            parallel: false,
+            workers: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_locked_run_reproduces_and_names_its_plan_and_lock() {
+    let (place, work) = (TempDir::new("plan-run"), TempDir::new("plan-run-work"));
+    let (out_a, out_b) = (TempDir::new("plan-run-a"), TempDir::new("plan-run-b"));
+    let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
+    let lock = lock_of(&security_plan(), &c, work.path());
+
+    let summary = run_lock_into(&lock, &c, out_a.path());
+    run_lock_into(&lock, &c, out_b.path());
+    let a = std::fs::read(out_a.path().join(MANIFEST_FILE)).unwrap();
+    let b = std::fs::read(out_b.path().join(MANIFEST_FILE)).unwrap();
+    assert_eq!(a, b, "two locked runs give byte-identical manifests");
+    let manifest: serde_json::Value = serde_json::from_slice(&a).unwrap();
+    assert_eq!(manifest["plan"], serde_json::json!(lock.plan));
+    assert_eq!(manifest["lock"], serde_json::json!(lock.digest()));
+    assert_eq!(manifest["reproducible"], serde_json::json!(true));
+    assert!(
+        !out_a.path().join(".work").exists(),
+        "the work directory is removed"
+    );
+
+    let source = &summary.sources[0];
+    assert_eq!(source.parsers_run, vec!["windows.evtx".to_string()]);
+    assert!(source.records > 0);
+    // The parser also tries the System log, which the plan left out: it exists, so the
+    // refusal is counted and reported.
+    let refused = source.lock.as_ref().unwrap();
+    assert_eq!(refused.denied, vec![format!("{LOGS}/System.evtx")]);
+    let findings =
+        std::fs::read_to_string(out_a.path().join(&source.dir).join("findings.jsonl")).unwrap();
+    assert!(findings.contains("ReadOutsideLock"), "{findings}");
+}
+
+#[test]
+fn a_run_refuses_a_lock_whose_input_changed_and_writes_nothing() {
+    let security = frnsc_winevt::fixtures::evtx_file("Security");
+    let (place, work) = (
+        TempDir::new("plan-tamper"),
+        TempDir::new("plan-tamper-work"),
+    );
+    let c = collection(place.path(), &security);
+    let lock = lock_of(&security_plan(), &c, work.path());
+
+    let mut tampered = security;
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0xFF;
+    std::fs::write(c.join(LOGS).join("Security.evtx"), &tampered).unwrap();
+
+    let out = work.path().join("out");
+    let catalog = Catalog::standard();
+    let ev = evidence::open(&c, &catalog, None).unwrap();
+    let err = frnsc_pipeline::plan::execute::run_lock(
+        &lock,
+        &lock.digest(),
+        &ev,
+        &catalog,
+        &RunOptions {
+            out_dir: out.clone(),
+            work_dir: None,
+            host: lock.host.clone(),
+            parallel: false,
+            workers: None,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("Security.evtx changed"), "{err}");
+    assert!(err.contains("nothing was run"), "{err}");
+    assert!(!out.exists(), "nothing is written");
+}
+
+#[test]
+fn a_run_refuses_a_lock_for_another_host() {
+    let (place, work) = (TempDir::new("plan-host"), TempDir::new("plan-host-work"));
+    let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
+    let lock = lock_of(&security_plan(), &c, work.path());
+    let catalog = Catalog::standard();
+    let ev = evidence::open(&c, &catalog, None).unwrap();
+    let err = frnsc_pipeline::plan::execute::run_lock(
+        &lock,
+        &lock.digest(),
+        &ev,
+        &catalog,
+        &RunOptions {
+            out_dir: work.path().join("out"),
+            work_dir: None,
+            host: "OTHER-HOST".into(),
+            parallel: false,
+            workers: None,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("host"), "{err}");
 }

@@ -9,6 +9,7 @@ use forensic_rs::prelude::*;
 use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::fixtures::{self, Corpus, CorpusKind};
 use frnsc_pipeline::kb::{KbReport, Status};
+use frnsc_pipeline::plan::lock::Lock;
 use frnsc_pipeline::plan::model::Plan;
 use frnsc_pipeline::plan::resolve::{self, LockOptions};
 use frnsc_pipeline::plan::validate;
@@ -90,6 +91,22 @@ enum PlanCommand {
     Validate {
         /// The plan file.
         plan: PathBuf,
+    },
+    /// Run a lock: refuse on any difference from the evidence or this build, then read only
+    /// the locked files.
+    Run {
+        /// The lock file.
+        lock: PathBuf,
+        /// The evidence the lock was made from (folder or image).
+        #[arg(long)]
+        input: PathBuf,
+        /// Output directory (created if missing).
+        #[arg(long)]
+        out: PathBuf,
+        /// Scratch directory (default: <out>/.work). Never inside the evidence; removed
+        /// afterwards.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
     },
     /// Resolve a plan against evidence into a lock: every input file with its sha256.
     Lock {
@@ -419,6 +436,59 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 );
             }
             println!("{} -> {}", lock.digest(), out.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        PlanCommand::Run {
+            lock,
+            input,
+            out,
+            work_dir,
+        } => {
+            let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
+            if is_inside(&scratch, &input) || is_inside(&out, &input) {
+                eprintln!("the output and work directories must not be inside the evidence");
+                return Ok(ExitCode::FAILURE);
+            }
+            let bytes = std::fs::read(&lock)?;
+            let lock_digest = frnsc_pipeline::digest::Sha256::of_reader(&mut bytes.as_slice())?;
+            let lock_digest = format!("sha256:{}", lock_digest.to_hex());
+            let lock = Lock::from_json(&String::from_utf8_lossy(&bytes))?;
+            let acquisition = match &lock.acquisition {
+                Some(name) => Some(
+                    AcquisitionArg::from_str(name, false)
+                        .map_err(|e| ForensicError::other("plan", e))?
+                        .into(),
+                ),
+                None => None,
+            };
+            let ev = evidence::open(&input, catalog, acquisition)?;
+            let summary = frnsc_pipeline::plan::execute::run_lock(
+                &lock,
+                &lock_digest,
+                &ev,
+                catalog,
+                &RunOptions {
+                    out_dir: out.clone(),
+                    work_dir,
+                    host: lock.host.clone(),
+                    parallel: false,
+                    workers: None,
+                },
+            )?;
+            for s in &summary.sources {
+                let denied = s.lock.as_ref().map_or(0, |l| l.denied_total);
+                println!(
+                    "{}: {} records, {} findings, {} errors, {} parsers run, {} skipped, {denied} \
+                     open(s) outside the lock refused -> {}",
+                    s.label,
+                    s.records,
+                    s.findings,
+                    s.errors.len(),
+                    s.parsers_run.len(),
+                    s.parsers_skipped.len(),
+                    out.join(&s.dir).display()
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
         PlanCommand::Validate { plan } => {

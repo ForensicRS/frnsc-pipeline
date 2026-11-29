@@ -74,7 +74,7 @@ pub struct LockedBackend {
 pub struct LockedTask {
     pub parser: String,
     pub version: String,
-    /// Every file its selectors located, sorted by path.
+    /// Every file its selectors located, and their companions, sorted by path.
     pub inputs: Vec<LockedInput>,
     /// Selected definitions with no file in this source: absent, or registry keys (which the
     /// parser reads through the registry backend).
@@ -102,6 +102,9 @@ pub struct LockedInput {
     /// The user it belongs to, for a per-user definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sid: Option<String>,
+    /// For a companion (a database's log, WAL or checkpoint), the input it belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_of: Option<String>,
     pub size: u64,
     pub sha256: String,
 }

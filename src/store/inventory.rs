@@ -60,6 +60,21 @@ pub struct FileInventory {
     len: u64,
 }
 
+impl FileInventory {
+    /// An inventory file written earlier (by [`JsonlInventoryWriter`]), counted in one pass.
+    pub fn open(path: &Path) -> ForensicResult<Self> {
+        let mut len = 0;
+        for line in BufReader::new(File::open(path)?).lines() {
+            line?;
+            len += 1;
+        }
+        Ok(Self {
+            path: path.to_path_buf(),
+            len,
+        })
+    }
+}
+
 impl Inventory for FileInventory {
     fn entries(&self) -> Box<dyn Iterator<Item = ForensicResult<InventoryEntry>> + '_> {
         let file = match File::open(&self.path) {
