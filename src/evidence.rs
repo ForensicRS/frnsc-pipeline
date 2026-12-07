@@ -304,6 +304,66 @@ fn folder_label(path: &Path) -> String {
 fn host_path(path: &Path) -> ForensicResult<String> {
     let abs = std::fs::canonicalize(path)?;
     abs.to_str()
-        .map(str::to_string)
+        .map(without_verbatim_prefix)
         .ok_or_else(|| ForensicError::other("evidence", "evidence path is not valid UTF-8".into()))
+}
+
+/// On Windows, `canonicalize` returns a verbatim path (`\\?\D:\cases\x`). forensic-rs's
+/// `FPath` reads `?` as a directory name, so a `ChRootFileSystem` rooted there opens nothing and
+/// the source walks empty. Back to the plain form: `D:\cases\x`, and `\\server\share\x` for
+/// `\\?\UNC\server\share\x`. Any other path is returned as it is.
+fn without_verbatim_prefix(path: &str) -> String {
+    let Some(rest) = path.strip_prefix(r"\\?\") else {
+        return path.to_string();
+    };
+    if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        return format!(r"\\{unc}");
+    }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return rest.to_string();
+    }
+    path.to_string()
+}
+
+#[cfg(test)]
+mod host_path_tests {
+    use super::without_verbatim_prefix;
+
+    #[test]
+    fn a_verbatim_drive_path_loses_its_prefix() {
+        assert_eq!(
+            without_verbatim_prefix(r"\\?\D:\a\cases\W10"),
+            r"D:\a\cases\W10"
+        );
+    }
+
+    #[test]
+    fn a_verbatim_unc_path_becomes_a_plain_unc_path() {
+        assert_eq!(
+            without_verbatim_prefix(r"\\?\UNC\nas\cases\W10"),
+            r"\\nas\cases\W10"
+        );
+    }
+
+    #[test]
+    fn other_paths_are_unchanged() {
+        for path in [
+            "/srv/cases/W10",
+            r"D:\cases\W10",
+            r"\\nas\cases",
+            r"\\?\Volume{0}\x",
+        ] {
+            assert_eq!(without_verbatim_prefix(path), path);
+        }
+    }
+
+    /// The forensic-rs side of the bug: a verbatim root does not survive `FPath`.
+    #[test]
+    fn fpath_cannot_hold_a_verbatim_root() {
+        let p = forensic_rs::core::path::FPathBuf::from(r"\\?\D:\a");
+        assert_ne!(p.to_string(), r"D:/a");
+        let plain = forensic_rs::core::path::FPathBuf::from(without_verbatim_prefix(r"\\?\D:\a"));
+        assert_eq!(plain.to_string(), "D:/a");
+    }
 }

@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files but not a re-run. curve25519-dalek's RUSTSEC-2026-0620 (AVX-512 backend) does not apply:
   that backend is nightly-only on 4.x and the engine builds on stable.
 
+### Fixed
+
+- Windows: a triage folder or an image's folder was opened through its verbatim path
+  (`\\?\D:\...`, what `canonicalize` returns there), which forensic-rs's `FPath` cannot hold, so
+  every source walked empty (no inventory, no records). The prefix is now dropped first.
+
 ### Added
 
 - Plans (forensic-rs ADR-0006). A plan is a JSON file naming parsers, the ForensicArtifacts
