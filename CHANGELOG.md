@@ -92,5 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Cargo.lock` is tracked. The engine identity in every lock and seal is the sha256 of this
+  file, so with it untracked a seal made on one machine could not be re-run on another (a
+  fresh resolve gives another digest). Build with `--locked` and a patch file listing the same
+  sibling crates, so the lock is not rewritten.
 - `plan::execute::run_lock` takes `approval: Option<&Approved>`, and `rerun_check` takes the
   approval bytes and the trusted keys. `RunManifest::with_lock` takes the approval digest.
