@@ -127,7 +127,8 @@ fn check_build(lock: &Lock, catalog: &Catalog) -> ForensicResult<Vec<String>> {
         let describe = |s: Option<&super::lock::EngineSource>| match s {
             Some(s) if s.dirty => format!("{} (dirty)", s.commit),
             Some(s) => s.commit.clone(),
-            None => "not local".to_string(),
+            // Pinned by `Cargo.lock`, or a lock made before engines named their local crates.
+            None => "not named".to_string(),
         };
         let names: BTreeSet<&str> = lock
             .engine
