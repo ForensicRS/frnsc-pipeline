@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- serde_json 1.0.157 in `Cargo.lock` (RUSTSEC-2026-0649, RUSTSEC-2026-0650). This changes the
+  engine identity: locks made by an earlier build no longer run, and their seals verify their
+  files but not a re-run. curve25519-dalek's RUSTSEC-2026-0620 (AVX-512 backend) does not apply:
+  that backend is nightly-only on 4.x and the engine builds on stable.
+
 ### Added
 
 - Plans (forensic-rs ADR-0006). A plan is a JSON file naming parsers, the ForensicArtifacts
@@ -91,6 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Depends on frnsc-mcp (not on crates.io yet; patched like frnsc-plan).
 
 ### Changed
+
+- Built on forensic-rs with ADR-0005's amendment: inventories record no directory sizes and
+  `core.container_inventory` no longer emits a container's own birth and access times, so the
+  same evidence on another host gives the same inventory digest, lock and timeline. Inventory
+  digests, and so locks and seals, differ from earlier builds.
 
 - `Cargo.lock` is tracked. The engine identity in every lock and seal is the sha256 of this
   file, so with it untracked a seal made on one machine could not be re-run on another (a
