@@ -178,6 +178,10 @@ enum PlanCommand {
         /// approval is sealed after that approval, by default.
         #[arg(long)]
         after: Option<PathBuf>,
+        /// Accept an engine built from uncommitted or unknown sources (development only: the
+        /// seal does not name the code that ran, and it records the engine as dirty).
+        #[arg(long)]
+        allow_dirty_engine: bool,
         /// Where to write the seal.
         #[arg(long)]
         out: PathBuf,
@@ -195,6 +199,10 @@ enum PlanCommand {
         /// The reviewer's .key file.
         #[arg(long)]
         key: PathBuf,
+        /// Accept an engine built from uncommitted or unknown sources (development only: the
+        /// seal does not name the code that ran, and it records the engine as dirty).
+        #[arg(long)]
+        allow_dirty_engine: bool,
     },
     /// Verify a seal without AI or network: its signatures, the plan -> lock -> manifest chain,
     /// every output, and (with --evidence) a re-run of the lock compared byte for byte.
@@ -211,6 +219,10 @@ enum PlanCommand {
         /// A trusted examiner's .pub file (repeatable); approvers too.
         #[arg(long, required = true)]
         trust: Vec<PathBuf>,
+        /// Accept an engine built from uncommitted or unknown sources (development only: the
+        /// seal does not name the code that ran, and it records the engine as dirty).
+        #[arg(long)]
+        allow_dirty_engine: bool,
         /// The approval the run was gated on (`plan approve`).
         #[arg(long)]
         approval: Option<PathBuf>,
@@ -468,6 +480,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             ai_model,
             trust,
         } => {
+            warn_if_unsealable();
             if is_inside(&case_dir, &evidence) {
                 eprintln!("the case directory must not be inside the evidence");
                 return Ok(ExitCode::FAILURE);
@@ -560,6 +573,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             acquisition,
             work_dir,
         } => {
+            warn_if_unsealable();
             let scratch = work_dir.unwrap_or_else(|| {
                 let mut name = out.clone().into_os_string();
                 name.push(".work");
@@ -610,6 +624,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             approval,
             trust,
         } => {
+            warn_if_unsealable();
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) || is_inside(&out, &input) {
                 eprintln!("the output and work directories must not be inside the evidence");
@@ -722,6 +737,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             ai_model,
             prompt_file,
             after,
+            allow_dirty_engine,
             out,
         } => {
             let key = ExaminerKey::read(&key).map_err(seal_error)?;
@@ -735,6 +751,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 plan: &plan,
                 lock: &lock,
                 run_dir: &run,
+                allow_dirty_engine,
             };
             let envelope =
                 frnsc_plan::seal::seal(&files, proposer, after, &key).map_err(seal_error)?;
@@ -754,6 +771,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             lock,
             run,
             key,
+            allow_dirty_engine,
         } => {
             let key = ExaminerKey::read(&key).map_err(seal_error)?;
             let mut envelope = Envelope::from_json(&std::fs::read(&seal)?).map_err(seal_error)?;
@@ -762,6 +780,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 plan: &plan,
                 lock: &lock,
                 run_dir: &run,
+                allow_dirty_engine,
             };
             frnsc_plan::seal::cosign(&mut envelope, &files, &key).map_err(seal_error)?;
             std::fs::write(&seal, envelope.to_json().map_err(seal_error)?)?;
@@ -779,6 +798,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             lock,
             run,
             trust,
+            allow_dirty_engine,
             approval,
             evidence: evidence_path,
             work_dir,
@@ -794,6 +814,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 plan: &plan,
                 lock: &lock,
                 run_dir: &run,
+                allow_dirty_engine,
             };
             let mut report =
                 frnsc_plan::verify::verify(&seal_bytes, &files, approval.as_deref(), &trusted);
@@ -892,6 +913,19 @@ fn read_trusted(paths: &[PathBuf]) -> ForensicResult<Vec<PublicKey>> {
         .map(|p| PublicKey::read(p))
         .collect::<Result<Vec<_>, _>>()
         .map_err(seal_error)
+}
+
+/// Says so on stderr when this engine was built from uncommitted or unknown sources: its locks
+/// and runs work, but `plan seal` will refuse them (forensic-rs ADR-0006, amended).
+fn warn_if_unsealable() {
+    let problems = frnsc_pipeline::plan::lock::this_engine().uncommitted();
+    if problems.is_empty() {
+        return;
+    }
+    eprintln!("warning: this engine cannot seal its runs (rebuild from committed sources):");
+    for problem in problems {
+        eprintln!("  {problem}");
+    }
 }
 
 fn seal_error(e: frnsc_plan::SealError) -> ForensicError {

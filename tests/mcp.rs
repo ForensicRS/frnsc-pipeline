@@ -328,6 +328,8 @@ fn a_model_proposes_an_examiner_approves_and_the_run_is_read_back_and_sealed() {
         plan: &plan,
         lock: &lock,
         run_dir: &run_dir,
+        // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
+        allow_dirty_engine: true,
     };
     let seal = frnsc_plan::seal::seal(&files, ai_proposer(&prompt_bytes), None, &examiner)
         .unwrap()

@@ -34,14 +34,13 @@ pub struct Lock {
     pub sources: Vec<LockedSource>,
 }
 
-/// The engine that resolved the lock and must run it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Engine {
-    pub tool: String,
-    pub version: String,
-    /// The digest of the engine's `Cargo.lock`: every dependency at its exact version.
-    pub cargo_lock: String,
+/// The engine that resolved the lock and must run it: frnsc-plan's type, so a lock, a seal and
+/// an approval name it the same way. `cargo_lock` pins every registry and git crate;
+/// `sources` names each crate built from a local checkout by commit (see `build.rs`).
+pub use frnsc_plan::statement::{Engine, EngineSource};
+
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/engine_sources.rs"));
 }
 
 /// One evidence source, resolved.
@@ -153,5 +152,13 @@ pub fn this_engine() -> Engine {
         tool: env!("CARGO_PKG_NAME").to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         cargo_lock: sha256_of(include_bytes!("../../Cargo.lock")),
+        sources: generated::ENGINE_SOURCES
+            .iter()
+            .map(|(name, commit, dirty)| EngineSource {
+                name: (*name).to_string(),
+                commit: (*commit).to_string(),
+                dirty: *dirty,
+            })
+            .collect(),
     }
 }

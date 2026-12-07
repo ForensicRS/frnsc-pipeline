@@ -22,6 +22,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The engine identity names its local crates: `build.rs` records, for this crate and every
+  crate patched to a local checkout, the git commit and whether the checkout was dirty
+  (`Engine::sources`, frnsc-plan's type). `Cargo.lock` names those crates only by version, so a
+  change to their code used to leave the identity unchanged. Paths come from the
+  `.cargo/config.toml` files cargo reads for this package; build locally with
+  `scripts/patch-toml.sh > .cargo/config.toml` (in the hub) instead of `--config <file>`, or the
+  crates are recorded as `unknown`.
+- `plan seal`, `plan cosign` and `plan verify` refuse an engine built from uncommitted or unknown
+  sources; `--allow-dirty-engine` accepts it for development (the seal records it as dirty).
+  `plan lock`, `plan run` and `mcp` warn when the engine they run cannot be sealed. A refused
+  locked run names each local crate whose commit differs from the lock's.
+
 - Plans (forensic-rs ADR-0006). A plan is a JSON file naming parsers, the ForensicArtifacts
   definitions each one reads, and analyzers; it names no path and no evidence.
   - `plan schema` prints its JSON Schema (from `ValueSchema::to_json_schema`), the format an AI

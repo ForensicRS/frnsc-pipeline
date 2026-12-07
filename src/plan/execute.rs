@@ -123,6 +123,32 @@ fn check_build(lock: &Lock, catalog: &Catalog) -> ForensicResult<Vec<String>> {
             engine.version,
             engine.cargo_lock
         ));
+        // Which local crate's code differs, when that is the difference.
+        let describe = |s: Option<&super::lock::EngineSource>| match s {
+            Some(s) if s.dirty => format!("{} (dirty)", s.commit),
+            Some(s) => s.commit.clone(),
+            None => "not local".to_string(),
+        };
+        let names: BTreeSet<&str> = lock
+            .engine
+            .sources
+            .iter()
+            .chain(&engine.sources)
+            .map(|s| s.name.as_str())
+            .collect();
+        for name in names {
+            let (locked, here) = (
+                lock.engine.sources.iter().find(|s| s.name == name),
+                engine.sources.iter().find(|s| s.name == name),
+            );
+            if locked != here {
+                problems.push(format!(
+                    "engine: {name} was {} in the lock, is {} here",
+                    describe(locked),
+                    describe(here)
+                ));
+            }
+        }
     }
     if lock.kb_commit != frnsc_artifacts::KB_COMMIT {
         problems.push(format!(

@@ -26,6 +26,8 @@ fn a_sealed_locked_run_verifies_and_reproduces_from_the_evidence() {
         plan: &plan_bytes,
         lock: &lock_bytes,
         run_dir: &run,
+        // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
+        allow_dirty_engine: true,
     };
     let seal = frnsc_plan::seal::seal(&files, Proposer::Human, None, &key)
         .unwrap()
@@ -91,6 +93,8 @@ fn a_tampered_output_fails_verification_and_is_not_sealed() {
         plan: &plan_bytes,
         lock: &lock_bytes,
         run_dir: &run,
+        // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
+        allow_dirty_engine: true,
     };
     let seal = frnsc_plan::seal::seal(&files, Proposer::Human, None, &key)
         .unwrap()

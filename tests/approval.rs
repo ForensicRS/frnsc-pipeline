@@ -96,6 +96,8 @@ fn an_approved_lock_runs_is_sealed_after_its_approval_and_verifies_with_a_rerun(
         plan: &plan_bytes,
         lock: &lock_bytes,
         run_dir: &gated,
+        // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
+        allow_dirty_engine: true,
     };
     let seal = frnsc_plan::seal::seal(&files, ai(), None, &examiner)
         .unwrap()
