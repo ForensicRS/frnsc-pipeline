@@ -114,15 +114,19 @@ fn check_build(lock: &Lock, catalog: &Catalog) -> ForensicResult<Vec<String>> {
     let mut problems = Vec::new();
     let engine = this_engine();
     if lock.engine != engine {
-        problems.push(format!(
-            "engine: the lock was made by {} {} ({}), this is {} {} ({})",
-            lock.engine.tool,
-            lock.engine.version,
-            lock.engine.cargo_lock,
-            engine.tool,
-            engine.version,
-            engine.cargo_lock
-        ));
+        let named =
+            |e: &super::lock::Engine| (e.tool.clone(), e.version.clone(), e.cargo_lock.clone());
+        if named(&lock.engine) != named(&engine) {
+            problems.push(format!(
+                "engine: the lock was made by {} {} ({}), this is {} {} ({})",
+                lock.engine.tool,
+                lock.engine.version,
+                lock.engine.cargo_lock,
+                engine.tool,
+                engine.version,
+                engine.cargo_lock
+            ));
+        }
         // Which local crate's code differs, when that is the difference.
         let describe = |s: Option<&super::lock::EngineSource>| match s {
             Some(s) if s.dirty => format!("{} (dirty)", s.commit),
