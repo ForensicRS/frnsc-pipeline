@@ -113,13 +113,17 @@ fn rows_are_sorted_by_definition_name() {
 /// (80 + 2 + 654 = 736). Then frnsc-sqlite's `windows.timeline` declares
 /// `WindowsActivitiesCacheDatabase`: 80 -> 81 parser, 2 -> 1 gap (81 + 1 + 654 = 736). The one
 /// gap left is scheduled tasks, whose definition spans two formats no crate reads yet.
+///
+/// 2026-12-12: frnsc-artifacts adds `WindowsShellBags` as a local definition and the pipeline
+/// registers frnsc-winreg-activity's ShellBags parser, which declares it: 81 -> 82 parser,
+/// 736 -> 737 definitions (82 + 1 + 654 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
     let counts = report.counts();
     assert_eq!(
         counts.get(&Status::Parser),
-        Some(&81),
+        Some(&82),
         "{}",
         report.summary()
     );
@@ -130,15 +134,15 @@ fn the_counts_are_pinned() {
         "{}",
         report.summary()
     );
-    // 387 definitions name Windows (385 upstream, plus the local Brave and Vivaldi ones), plus
-    // the 3 that name no OS at all, which means every OS.
+    // 388 definitions name Windows (385 upstream, plus the local Brave, Vivaldi and ShellBags
+    // ones), plus the 3 that name no OS at all, which means every OS.
     assert_eq!(
         report
             .rows
             .iter()
             .filter(|r| r.supports(Os::Windows))
             .count(),
-        390
+        391
     );
 }
 
@@ -190,7 +194,7 @@ fn the_parser_column_agrees_with_the_status() {
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&81));
+    assert_eq!(report.covering_counts().get("declared"), Some(&82));
     assert_eq!(report.covering_counts().get("inferred"), Some(&0));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
         assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
@@ -383,7 +387,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("736 definitions: 81 parser, 1 gap, 654 unmapped"),
+        table.contains("737 definitions: 82 parser, 1 gap, 654 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );

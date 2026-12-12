@@ -48,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ShellBags: frnsc-winreg-activity's `windows.registry.shellbags` is in the standard catalog,
+  so `run` and `plan init` include it. It reads both BagMRU roots: NTUSER and the user's
+  `UsrClass.dat` (`HKU\<sid>_Classes`), where Windows 7 and later keep most of them. It plans
+  through frnsc-artifacts' new local `WindowsShellBags` definition (737 definitions: 82 parser,
+  1 gap, 654 unmapped). The parser was built but never registered, so folder access was
+  silently missing from every run.
+
 - The engine identity names its local crates: `build.rs` records, for this crate and every
   crate patched to a local checkout, the git commit and whether the checkout was dirty
   (`Engine::sources`, frnsc-plan's type). `Cargo.lock` names those crates only by version, so a

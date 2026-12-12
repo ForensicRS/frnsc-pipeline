@@ -119,6 +119,7 @@ impl Catalog {
                 "frnsc-winreg-activity",
                 frnsc_winreg_activity::WordWheelQueryParserFactory::new(),
             ),
+            CatalogEntry::parser("frnsc-winreg-activity", frnsc_winreg_activity::ShellBagsParserFactory::new()),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::parser::BrowserHistoryParserFactory::new()),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::firefox::FirefoxHistoryParserFactory::new()),
             CatalogEntry::parser(
