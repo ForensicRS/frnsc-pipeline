@@ -86,9 +86,11 @@ pub fn open_folder(
     acquisition: Acquisition,
 ) -> ForensicResult<Evidence> {
     let root = host_path(path)?;
+    // Confined: a symlink in the collection that leads out of it is never read, so a file of
+    // the examiner's own machine can't be locked or parsed as evidence.
     let base: Arc<dyn FileSystem> = Arc::new(ChRootFileSystem::new(
         root.as_str(),
-        Arc::new(StdVirtualFS::new()),
+        Arc::new(StdVirtualFS::confined_to(root.as_str())?),
     ));
     let resolver = Arc::new(catalog.resolver(Some(MountKind::FileSystem)));
     let policy = DescentPolicy::from_resolver(&resolver);

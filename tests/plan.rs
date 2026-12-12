@@ -221,3 +221,73 @@ fn a_run_refuses_a_lock_for_another_host() {
     .to_string();
     assert!(err.contains("host"), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_out_of_the_collection_is_never_locked_or_read() {
+    // A Security.evtx in the collection that links to a file of the examiner's machine: the
+    // lock used to hash the host file as evidence, and the run would have parsed it.
+    let (place, work) = (
+        TempDir::new("plan-symlink"),
+        TempDir::new("plan-symlink-work"),
+    );
+    let host_file = place.path().join("host-security.evtx");
+    std::fs::write(&host_file, frnsc_winevt::fixtures::evtx_file("Security")).unwrap();
+    let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
+    let link = c.join(LOGS).join("Security.evtx");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&host_file, &link).unwrap();
+
+    let catalog = Catalog::standard();
+    let ev = evidence::open(&c, &catalog, None).unwrap();
+    let outcome = lock(
+        &security_plan(),
+        &ev,
+        &catalog,
+        &LockOptions {
+            host: "TEST-HOST".into(),
+            acquisition: None,
+            work_dir: work.path().join("lock-work"),
+        },
+    );
+    match outcome {
+        Err(e) => assert!(e.to_string().contains("leaves the evidence folder"), "{e}"),
+        Ok(lock) => panic!(
+            "the lock took a file from outside the collection: {}",
+            lock.to_json()
+        ),
+    }
+
+    // A plain run reads nothing through the link, and says why.
+    let out = work.path().join("run");
+    let summary = frnsc_pipeline::run::run(
+        &ev,
+        &catalog,
+        &RunOptions {
+            out_dir: out.clone(),
+            work_dir: None,
+            host: "TEST-HOST".into(),
+            parallel: false,
+            workers: None,
+        },
+    )
+    .unwrap();
+    let errors = serde_json::to_string(&summary.sources[0].errors).unwrap();
+    assert!(errors.contains("leaves the evidence folder"), "{errors}");
+    let findings =
+        std::fs::read_to_string(out.join(&summary.sources[0].dir).join("findings.jsonl")).unwrap();
+    assert!(
+        findings.contains("leaves the evidence folder"),
+        "{findings}"
+    );
+    let timeline =
+        std::fs::read_to_string(out.join(&summary.sources[0].dir).join("timeline.jsonl")).unwrap();
+    assert!(
+        timeline.contains(r#""event.channel":"System""#),
+        "the real log in the collection is read"
+    );
+    assert!(
+        !timeline.contains(r#""event.channel":"Security""#),
+        "the host log was parsed"
+    );
+}

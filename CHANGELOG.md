@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files but not a re-run. curve25519-dalek's RUSTSEC-2026-0620 (AVX-512 backend) does not apply:
   that backend is nightly-only on 4.x and the engine builds on stable.
 
+### Security
+
+- Folder sources are read through `StdVirtualFS::confined_to`: a symlink that leads out of the
+  collection is never opened, so a lock refuses it and a run reports it, instead of hashing and
+  parsing a file of the examiner's machine as evidence (ADR-0006, amended 2026-12-12).
+
 ### Fixed
 
 - Windows: a triage folder or an image's folder was opened through its verbatim path
