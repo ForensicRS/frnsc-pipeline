@@ -48,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Linux logs (frnsc-linux): syslog lines with an RFC 3339 timestamp (rsyslog's
+  `RSYSLOG_FileFormat`, Ubuntu's default since 23.10) are parsed; every such line used to be an
+  error. Gzip-compressed rotations (`auth.log.2.gz`, `dpkg.log.3.gz`) are decompressed, with the
+  output capped, instead of parsed as compressed bytes. `Cargo.lock` gains flate2 and
+  miniz_oxide, which changes the engine identity. On a UAC triage of an Ubuntu host: syslog
+  0 -> 68,280 records, run errors about 15,000 -> 44.
 - Per-parser counts: in a serial run each source's `summary.json` entry gives every parser's
   records, findings and errors (`parsers`), the parsers that ran with no record
   (`parsers_empty`) and those that failed to start (`parsers_failed`; they used to be counted as
