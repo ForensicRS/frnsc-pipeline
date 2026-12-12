@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every Windows event log is read (frnsc-winevt): `windows.evtx` declares the catch-all
+  `WindowsEventLogs` after its six named definitions, so `run` and `plan init` cover Defender,
+  TaskScheduler, the RDP channels, WMI, WinRM, BITS and the rest (737 definitions: 83 parser, 1
+  gap, 653 unmapped). On the Unizar PC5 triage: 109 logs with records instead of 8, EVTX
+  records 17,083 -> 69,905.
 - Linux logs (frnsc-linux): syslog lines with an RFC 3339 timestamp (rsyslog's
   `RSYSLOG_FileFormat`, Ubuntu's default since 23.10) are parsed; every such line used to be an
   error. Gzip-compressed rotations (`auth.log.2.gz`, `dpkg.log.3.gz`) are decompressed, with the

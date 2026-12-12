@@ -116,21 +116,23 @@ fn rows_are_sorted_by_definition_name() {
 ///
 /// 2026-12-12: frnsc-artifacts adds `WindowsShellBags` as a local definition and the pipeline
 /// registers frnsc-winreg-activity's ShellBags parser, which declares it: 81 -> 82 parser,
-/// 736 -> 737 definitions (82 + 1 + 654 = 737).
+/// 736 -> 737 definitions (82 + 1 + 654 = 737). Then frnsc-winevt's `windows.evtx` declares
+/// the catch-all `WindowsEventLogs`, so every log is read, not six: 82 -> 83 parser, 654 -> 653
+/// unmapped (83 + 1 + 653 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
     let counts = report.counts();
     assert_eq!(
         counts.get(&Status::Parser),
-        Some(&82),
+        Some(&83),
         "{}",
         report.summary()
     );
     assert_eq!(counts.get(&Status::Gap), Some(&1), "{}", report.summary());
     assert_eq!(
         counts.get(&Status::Unmapped),
-        Some(&654),
+        Some(&653),
         "{}",
         report.summary()
     );
@@ -194,7 +196,7 @@ fn the_parser_column_agrees_with_the_status() {
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&82));
+    assert_eq!(report.covering_counts().get("declared"), Some(&83));
     assert_eq!(report.covering_counts().get("inferred"), Some(&0));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
         assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
@@ -387,7 +389,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("737 definitions: 82 parser, 1 gap, 654 unmapped"),
+        table.contains("737 definitions: 83 parser, 1 gap, 653 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );
