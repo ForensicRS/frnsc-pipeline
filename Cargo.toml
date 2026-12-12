@@ -44,3 +44,7 @@ frnsc-mcp = "0.1"
 # Shared test corpus (forensic-testenv). The forensic-bootstrap workspace and the local
 # .cargo/config.toml patch it back to the sibling checkout.
 forensic-testdata = { git = "https://github.com/ForensicRS/forensic-testenv" }
+
+[build-dependencies]
+# The same version as the dependency: Cargo.lock does not change.
+sha2 = "0.10"

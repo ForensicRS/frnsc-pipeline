@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The engine identity names its build (compiler, target, profile, opt-level, debug assertions,
+  features, the sha256 of `RUSTFLAGS`) and the sha256 of its own executable, and a lock runs only
+  on the binary that made it; the refusal says what differs. A patch given with `--config`,
+  dependencies resolved without `--locked`, an edited registry source or a gitignored file
+  compiled in changed the code without changing the identity (forensic-rs ADR-0006, amended
+  2026-12-12). Every earlier lock no longer runs.
 - serde_json 1.0.157 in `Cargo.lock` (RUSTSEC-2026-0649, RUSTSEC-2026-0650). This changes the
   engine identity: locks made by an earlier build no longer run, and their seals verify their
   files but not a re-run. curve25519-dalek's RUSTSEC-2026-0620 (AVX-512 backend) does not apply:

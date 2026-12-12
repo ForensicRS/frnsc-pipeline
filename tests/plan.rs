@@ -291,3 +291,57 @@ fn a_symlink_out_of_the_collection_is_never_locked_or_read() {
         "the host log was parsed"
     );
 }
+
+#[test]
+fn a_lock_runs_only_on_the_binary_and_build_that_made_it() {
+    let (place, work) = (
+        TempDir::new("plan-binary"),
+        TempDir::new("plan-binary-work"),
+    );
+    let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
+    let made = lock_of(&security_plan(), &c, work.path());
+    let engine = &made.engine;
+    assert!(
+        engine
+            .binary
+            .as_deref()
+            .is_some_and(|b| b.starts_with("sha256:")),
+        "{engine:?}"
+    );
+    let build = engine.build.as_ref().expect("the engine names its build");
+    assert!(build.rustc.starts_with("rustc "), "{build:?}");
+    assert!(!build.target.is_empty() && !build.profile.is_empty());
+
+    let catalog = Catalog::standard();
+    let ev = evidence::open(&c, &catalog, None).unwrap();
+    let run = |lock: &Lock, out: &str| {
+        frnsc_pipeline::plan::execute::run_lock(
+            lock,
+            &lock.digest(),
+            None,
+            &ev,
+            &catalog,
+            &RunOptions {
+                out_dir: work.path().join(out),
+                work_dir: None,
+                host: lock.host.clone(),
+                parallel: false,
+                workers: None,
+            },
+        )
+    };
+    let mut other_binary = made.clone();
+    other_binary.engine.binary = Some(format!("sha256:{}", "0".repeat(64)));
+    let error = run(&other_binary, "run-binary").unwrap_err().to_string();
+    assert!(
+        error.contains("a lock runs only on the binary that made it"),
+        "{error}"
+    );
+
+    let mut other_rustc = made.clone();
+    other_rustc.engine.build.as_mut().unwrap().rustc = "rustc 1.0.0 (a1b2c3 2015-05-15)".into();
+    let error = run(&other_rustc, "run-rustc").unwrap_err().to_string();
+    assert!(error.contains("rustc 1.0.0"), "{error}");
+
+    run(&made, "run-same").unwrap();
+}

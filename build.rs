@@ -12,7 +12,14 @@
 //! command line) cannot be traced, and is recorded with commit `unknown`: such an engine can
 //! run, but its runs are not sealed.
 //!
-//! Output: `$OUT_DIR/engine_sources.rs`, a sorted `&[(name, commit, dirty)]`.
+//! It also records how the engine is compiled (compiler, target, profile, features, the hash of
+//! `RUSTFLAGS`): differences that change the binary without changing a source file. What it
+//! cannot see (a patch given with `--config`, dependencies resolved without `--locked`, an
+//! edited registry source) the engine catches at run time by hashing its own executable
+//! (forensic-rs ADR-0006, amended 2026-12-12).
+//!
+//! Output: `$OUT_DIR/engine_sources.rs`, a sorted `&[(name, commit, dirty)]` and the build's
+//! `ENGINE_BUILD_*` constants.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -52,8 +59,66 @@ fn main() {
         out.push_str(&format!("    ({name:?}, {commit:?}, {dirty}),\n"));
     }
     out.push_str("];\n");
+    out.push_str(&build_constants());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     fs::write(out_dir.join("engine_sources.rs"), out).expect("write engine_sources.rs");
+}
+
+/// The `ENGINE_BUILD_*` constants: how this engine is compiled.
+fn build_constants() -> String {
+    for var in [
+        "RUSTC",
+        "TARGET",
+        "PROFILE",
+        "OPT_LEVEL",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
+    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let version = Command::new(&rustc)
+        .arg("-V")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| UNKNOWN.to_string());
+    let var = |name: &str| env::var(name).unwrap_or_else(|_| UNKNOWN.to_string());
+    let mut features: Vec<String> = env::vars()
+        .filter_map(|(k, _)| {
+            k.strip_prefix("CARGO_FEATURE_")
+                .map(|f| f.to_lowercase().replace('_', "-"))
+        })
+        .collect();
+    features.sort();
+    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    let rustflags = if flags.is_empty() {
+        String::new()
+    } else {
+        format!("sha256:{}", sha256_hex(flags.as_bytes()))
+    };
+    format!(
+        "pub const ENGINE_BUILD_RUSTC: &str = {version:?};\n\
+         pub const ENGINE_BUILD_TARGET: &str = {:?};\n\
+         pub const ENGINE_BUILD_PROFILE: &str = {:?};\n\
+         pub const ENGINE_BUILD_OPT_LEVEL: &str = {:?};\n\
+         pub const ENGINE_BUILD_DEBUG_ASSERTIONS: bool = {};\n\
+         pub const ENGINE_BUILD_FEATURES: &[&str] = &{features:?};\n\
+         pub const ENGINE_BUILD_RUSTFLAGS: &str = {rustflags:?};\n",
+        var("TARGET"),
+        var("PROFILE"),
+        var("OPT_LEVEL"),
+        env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some(),
+    )
+}
+
+/// sha256 of `bytes` in hex.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Packages in `Cargo.lock` without a `source`: this crate and every crate patched to a path.

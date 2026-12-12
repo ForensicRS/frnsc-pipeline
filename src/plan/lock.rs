@@ -37,7 +37,7 @@ pub struct Lock {
 /// The engine that resolved the lock and must run it: frnsc-plan's type, so a lock, a seal and
 /// an approval name it the same way. `cargo_lock` pins every registry and git crate;
 /// `sources` names each crate built from a local checkout by commit (see `build.rs`).
-pub use frnsc_plan::statement::{Engine, EngineSource};
+pub use frnsc_plan::statement::{Build, Engine, EngineSource, UNKNOWN_BINARY};
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/engine_sources.rs"));
@@ -160,5 +160,30 @@ pub fn this_engine() -> Engine {
                 dirty: *dirty,
             })
             .collect(),
+        build: Some(Build {
+            rustc: generated::ENGINE_BUILD_RUSTC.to_string(),
+            target: generated::ENGINE_BUILD_TARGET.to_string(),
+            profile: generated::ENGINE_BUILD_PROFILE.to_string(),
+            opt_level: generated::ENGINE_BUILD_OPT_LEVEL.to_string(),
+            debug_assertions: generated::ENGINE_BUILD_DEBUG_ASSERTIONS,
+            features: generated::ENGINE_BUILD_FEATURES
+                .iter()
+                .map(|f| (*f).to_string())
+                .collect(),
+            rustflags: generated::ENGINE_BUILD_RUSTFLAGS.to_string(),
+        }),
+        binary: Some(this_binary().to_string()),
     }
+}
+
+/// `sha256:<hex>` of the running executable, read once per process; [`UNKNOWN_BINARY`] when it
+/// cannot be read (such an engine runs, but its runs are not sealed).
+fn this_binary() -> &'static str {
+    static BINARY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BINARY.get_or_init(|| {
+        std::env::current_exe()
+            .and_then(std::fs::File::open)
+            .and_then(|f| super::sha256_of_reader(&mut std::io::BufReader::new(f)))
+            .unwrap_or_else(|_| UNKNOWN_BINARY.to_string())
+    })
 }

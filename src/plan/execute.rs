@@ -150,6 +150,37 @@ fn check_build(lock: &Lock, catalog: &Catalog) -> ForensicResult<Vec<String>> {
                 ));
             }
         }
+        let build =
+            |b: &Option<super::lock::Build>| match b {
+                Some(b) => {
+                    format!(
+                "{}, {} {} (opt-level {}, debug assertions {}, features [{}], rustflags {})",
+                b.rustc,
+                b.target,
+                b.profile,
+                b.opt_level,
+                b.debug_assertions,
+                b.features.join(","),
+                if b.rustflags.is_empty() { "none" } else { &b.rustflags }
+            )
+                }
+                None => "not named (a lock made before engines named their build)".to_string(),
+            };
+        if lock.engine.build != engine.build {
+            problems.push(format!(
+                "engine: built with {} in the lock, with {} here",
+                build(&lock.engine.build),
+                build(&engine.build)
+            ));
+        }
+        if lock.engine.binary != engine.binary {
+            problems.push(format!(
+                "engine: the lock was made by binary {}, this is {}; a lock runs only on the \
+                 binary that made it (the release that binary came from)",
+                lock.engine.binary.as_deref().unwrap_or("not named"),
+                engine.binary.as_deref().unwrap_or("not named")
+            ));
+        }
     }
     if lock.kb_commit != frnsc_artifacts::KB_COMMIT {
         problems.push(format!(
