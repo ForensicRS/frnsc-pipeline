@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A folder source resolves its symlinks as a chroot (forensic-rs `StdVirtualFS::confined_to`): an
+  absolute link (`etc/systemd/system/syslog.service -> /usr/lib/systemd/system/rsyslog.service`)
+  is the collection's own file, never the examiner's. A relative link climbing out of the folder
+  is still refused. On a UAC collection of an Ubuntu host this clears 21 refusals and adds 168
+  `linux.units` records.
 - The engine identity names its build (compiler, target, profile, opt-level, debug assertions,
   features, the sha256 of `RUSTFLAGS`) and the sha256 of its own executable, and a lock runs only
   on the binary that made it; the refusal says what differs. A patch given with `--config`,

@@ -236,7 +236,16 @@ fn a_symlink_out_of_the_collection_is_never_locked_or_read() {
     let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
     let link = c.join(LOGS).join("Security.evtx");
     std::fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink(&host_file, &link).unwrap();
+    // Relative, climbing out of the collection: `../../../../../host-security.evtx`.
+    let depth = link
+        .parent()
+        .unwrap()
+        .strip_prefix(place.path())
+        .unwrap()
+        .components()
+        .count();
+    let target = format!("{}host-security.evtx", "../".repeat(depth));
+    std::os::unix::fs::symlink(&target, &link).unwrap();
 
     let catalog = Catalog::standard();
     let ev = evidence::open(&c, &catalog, None).unwrap();
@@ -286,6 +295,64 @@ fn a_symlink_out_of_the_collection_is_never_locked_or_read() {
         timeline.contains(r#""event.channel":"System""#),
         "the real log in the collection is read"
     );
+    assert!(
+        !timeline.contains(r#""event.channel":"Security""#),
+        "the host log was parsed"
+    );
+}
+
+/// An absolute link in a collection means the collected system's own path, as a chroot reads
+/// it: it resolves inside the collection, never to the examiner's file of that name.
+#[cfg(unix)]
+#[test]
+fn an_absolute_symlink_resolves_inside_the_collection_never_on_the_host() {
+    use sha2::{Digest, Sha256};
+    let (place, work) = (
+        TempDir::new("plan-abs-symlink"),
+        TempDir::new("plan-abs-symlink-work"),
+    );
+    let host_file = place.path().join("host-security.evtx");
+    let host_bytes = frnsc_winevt::fixtures::evtx_file("Security");
+    std::fs::write(&host_file, &host_bytes).unwrap();
+    let host_hash = format!("{:x}", Sha256::digest(&host_bytes));
+    let c = collection(place.path(), &frnsc_winevt::fixtures::evtx_file("Security"));
+    let link = c.join(LOGS).join("Security.evtx");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&host_file, &link).unwrap();
+
+    let catalog = Catalog::standard();
+    let ev = evidence::open(&c, &catalog, None).unwrap();
+    if let Ok(lock) = lock(
+        &security_plan(),
+        &ev,
+        &catalog,
+        &LockOptions {
+            host: "TEST-HOST".into(),
+            acquisition: None,
+            work_dir: work.path().join("lock-work"),
+        },
+    ) {
+        assert!(
+            !lock.to_json().contains(&host_hash),
+            "the lock hashed the host file: {}",
+            lock.to_json()
+        );
+    }
+    let out = work.path().join("run");
+    let summary = frnsc_pipeline::run::run(
+        &ev,
+        &catalog,
+        &RunOptions {
+            out_dir: out.clone(),
+            work_dir: None,
+            host: "TEST-HOST".into(),
+            parallel: false,
+            workers: None,
+        },
+    )
+    .unwrap();
+    let timeline =
+        std::fs::read_to_string(out.join(&summary.sources[0].dir).join("timeline.jsonl")).unwrap();
     assert!(
         !timeline.contains(r#""event.channel":"Security""#),
         "the host log was parsed"
