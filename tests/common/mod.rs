@@ -98,3 +98,10 @@ pub fn run_lock_into(
     )
     .unwrap()
 }
+
+/// What a faithful re-run of the run in `run_dir` gives: its own manifest.
+pub fn own_manifest(run_dir: &Path) -> frnsc_plan::seal::Reproduction {
+    frnsc_plan::seal::Reproduction::of_manifest(
+        &std::fs::read(run_dir.join(frnsc_pipeline::manifest::MANIFEST_FILE)).unwrap(),
+    )
+}

@@ -147,17 +147,25 @@ impl Case {
             sh(&self.run_dir(id)),
             sh(&self.seal_path(id)),
         );
-        let seal_cmd = format!(
-            "{TOOL} plan seal --plan {plan} --lock {lock} --run {run} --key <EXAMINER.key> \
-             --ai-model {} --prompt-file {} --out {seal}",
-            sh_str(&self.ai_model),
-            sh(&p.join("prompt.txt")),
-        );
         let trust: String = self
             .trust_files
             .iter()
             .map(|t| format!(" --trust {}", sh(t)))
             .collect();
+        // A seal is signed only after the run is reproduced, through the same approval gate.
+        let approvers = if trust.is_empty() {
+            " --trust <APPROVER.pub>".to_string()
+        } else {
+            trust.clone()
+        };
+        let seal_cmd = format!(
+            "{TOOL} plan seal --plan {plan} --lock {lock} --run {run} --key <EXAMINER.key> \
+             --ai-model {} --prompt-file {} --approval {}{approvers} --evidence {} --out {seal}",
+            sh_str(&self.ai_model),
+            sh(&p.join("prompt.txt")),
+            sh(&p.join("approval.json")),
+            sh(&self.evidence),
+        );
         let verify = format!(
             "{TOOL} plan verify {seal} --plan {plan} --lock {lock} --run {run} --trust \
              <EXAMINER.pub>{trust} --approval {} --evidence {}",

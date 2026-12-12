@@ -16,12 +16,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `plan seal` and `plan cosign` require `--evidence` and re-run the lock over it (through the
+  same approval gate: `--approval`, `--trust`) before signing; nothing is signed unless the
+  re-run gives the run's manifest byte for byte. A seal over outputs the engine did not produce
+  used to pass every `plan verify` check (forensic-rs ADR-0007, amended 2026-12-12).
+- `plan verify` reports INTEGRITY VERIFIED without `--evidence` (the files are the ones sealed;
+  the analysis was not reproduced there) and REPRODUCED with it; it says whether the seal was
+  made after a re-run (`seal_version` 2) or not. It used to print VERIFIED for both.
 - Folder sources are read through `StdVirtualFS::confined_to`: a symlink that leads out of the
   collection is never opened, so a lock refuses it and a run reports it, instead of hashing and
   parsing a file of the examiner's machine as evidence (ADR-0006, amended 2026-12-12).
+- A locked run hashes every input again after it ran; a file that changed while it was read
+  fails the run before `manifest.json` is written, so it can't be sealed.
+- The MCP `run_plan` tool's seal command includes `--approval`, `--trust` and `--evidence`.
 
 ### Fixed
 
+- `plan verify --evidence X --work-dir D` deleted `D` entirely when the re-run finished, the
+  evidence and the sealed run with it when they were inside `D`, and deleted an existing
+  `D/rerun` first. The re-run now works in a new `D/verify-<pid>` subdirectory, removes only that
+  (and `D` when that leaves it empty), and refuses to start if the subdirectory exists.
 - Windows: a triage folder or an image's folder was opened through its verbatim path
   (`\\?\D:\...`, what `canonicalize` returns there), which forensic-rs's `FPath` cannot hold, so
   every source walked empty (no inventory, no records). The prefix is now dropped first.

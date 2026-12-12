@@ -331,10 +331,19 @@ fn a_model_proposes_an_examiner_approves_and_the_run_is_read_back_and_sealed() {
         // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
         allow_dirty_engine: true,
     };
-    let seal = frnsc_plan::seal::seal(&files, ai_proposer(&prompt_bytes), None, &examiner)
-        .unwrap()
-        .to_json()
-        .unwrap();
+    let reproduction = frnsc_plan::seal::Reproduction::of_manifest(
+        &std::fs::read(run_dir.join(frnsc_pipeline::manifest::MANIFEST_FILE)).unwrap(),
+    );
+    let seal = frnsc_plan::seal::seal(
+        &files,
+        ai_proposer(&prompt_bytes),
+        None,
+        &reproduction,
+        &examiner,
+    )
+    .unwrap()
+    .to_json()
+    .unwrap();
     let approval = std::fs::read(p1.join("approval.json")).unwrap();
     let report = frnsc_plan::verify::verify(
         &seal,

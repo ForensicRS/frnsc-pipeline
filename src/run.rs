@@ -154,6 +154,9 @@ pub(crate) struct SourceLock {
     /// The locked tasks' parser ids.
     pub parsers: Vec<String>,
     pub correlator: bool,
+    /// Every locked input, once: path, size and sha256. Checked before the run and again after
+    /// it, so a file that changed while it was read can't end up in a manifest.
+    pub inputs: Vec<(String, u64, String)>,
 }
 
 /// Counts of a source's inventory (`inventory.jsonl`).
@@ -293,6 +296,9 @@ pub(crate) fn run_with(
     w.flush()?;
     drop(w);
     work.finish()?;
+    if let Some(l) = lock {
+        crate::plan::execute::recheck_inputs(l)?;
+    }
     // Last: it hashes everything written above.
     let mut manifest = RunManifest::build(&opts.out_dir, catalog, mode, components)?;
     if let Some(l) = lock {

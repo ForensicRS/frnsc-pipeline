@@ -182,6 +182,21 @@ enum PlanCommand {
         /// seal does not name the code that ran, and it records the engine as dirty).
         #[arg(long)]
         allow_dirty_engine: bool,
+        /// The evidence the run read: the lock is re-run over it, and nothing is signed unless
+        /// that gives the run's manifest byte for byte (forensic-rs ADR-0007, amended).
+        #[arg(long)]
+        evidence: PathBuf,
+        /// The approval the run was gated on (`plan approve`): the re-run goes through the same
+        /// gate.
+        #[arg(long)]
+        approval: Option<PathBuf>,
+        /// A trusted approver's .pub file (repeatable), for --approval.
+        #[arg(long)]
+        trust: Vec<PathBuf>,
+        /// Scratch directory for the re-run (default: next to the seal). Never inside the
+        /// evidence; the re-run works in its own new subdirectory there and removes only that.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
         /// Where to write the seal.
         #[arg(long)]
         out: PathBuf,
@@ -203,6 +218,21 @@ enum PlanCommand {
         /// seal does not name the code that ran, and it records the engine as dirty).
         #[arg(long)]
         allow_dirty_engine: bool,
+        /// The evidence the run read: the lock is re-run over it, and nothing is signed unless
+        /// that gives the run's manifest byte for byte (forensic-rs ADR-0007, amended).
+        #[arg(long)]
+        evidence: PathBuf,
+        /// The approval the run was gated on (`plan approve`): the re-run goes through the same
+        /// gate.
+        #[arg(long)]
+        approval: Option<PathBuf>,
+        /// A trusted approver's .pub file (repeatable), for --approval.
+        #[arg(long)]
+        trust: Vec<PathBuf>,
+        /// Scratch directory for the re-run (default: next to the seal). Never inside the
+        /// evidence; the re-run works in its own new subdirectory there and removes only that.
+        #[arg(long)]
+        work_dir: Option<PathBuf>,
     },
     /// Verify a seal without AI or network: its signatures, the plan -> lock -> manifest chain,
     /// every output, and (with --evidence) a re-run of the lock compared byte for byte.
@@ -738,6 +768,10 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             prompt_file,
             after,
             allow_dirty_engine,
+            evidence: input,
+            approval,
+            trust,
+            work_dir,
             out,
         } => {
             let key = ExaminerKey::read(&key).map_err(seal_error)?;
@@ -753,12 +787,21 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 run_dir: &run,
                 allow_dirty_engine,
             };
-            let envelope =
-                frnsc_plan::seal::seal(&files, proposer, after, &key).map_err(seal_error)?;
+            let reproduction = reproduce(
+                &lock,
+                approval.as_deref(),
+                &trust,
+                &input,
+                work_dir,
+                &out,
+                catalog,
+            )?;
+            let envelope = frnsc_plan::seal::seal(&files, proposer, after, &reproduction, &key)
+                .map_err(seal_error)?;
             let bytes = envelope.to_json().map_err(seal_error)?;
             std::fs::write(&out, &bytes)?;
             println!(
-                "sealed by {} -> {} ({})",
+                "reproduced and sealed by {} -> {} ({})",
                 key.key_id(),
                 out.display(),
                 frnsc_plan::digest::sha256(&bytes)
@@ -772,6 +815,10 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             run,
             key,
             allow_dirty_engine,
+            evidence: input,
+            approval,
+            trust,
+            work_dir,
         } => {
             let key = ExaminerKey::read(&key).map_err(seal_error)?;
             let mut envelope = Envelope::from_json(&std::fs::read(&seal)?).map_err(seal_error)?;
@@ -782,10 +829,20 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                 run_dir: &run,
                 allow_dirty_engine,
             };
-            frnsc_plan::seal::cosign(&mut envelope, &files, &key).map_err(seal_error)?;
+            let reproduction = reproduce(
+                &lock,
+                approval.as_deref(),
+                &trust,
+                &input,
+                work_dir,
+                &seal,
+                catalog,
+            )?;
+            frnsc_plan::seal::cosign(&mut envelope, &files, &reproduction, &key)
+                .map_err(seal_error)?;
             std::fs::write(&seal, envelope.to_json().map_err(seal_error)?)?;
             println!(
-                "co-signed by {} -> {} ({} signature(s))",
+                "reproduced and co-signed by {} -> {} ({} signature(s))",
                 key.key_id(),
                 seal.display(),
                 envelope.signatures.len()
@@ -818,26 +875,9 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             };
             let mut report =
                 frnsc_plan::verify::verify(&seal_bytes, &files, approval.as_deref(), &trusted);
+            let reproducing = evidence_path.is_some();
             if let Some(input) = evidence_path {
-                let scratch = work_dir.unwrap_or_else(|| {
-                    let mut name = seal.clone().into_os_string();
-                    name.push(".verify-work");
-                    PathBuf::from(name)
-                });
-                if is_inside(&scratch, &input) {
-                    eprintln!("the work directory must not be inside the evidence");
-                    return Ok(ExitCode::FAILURE);
-                }
-                let parsed = Lock::from_json(&String::from_utf8_lossy(&lock))?;
-                let acquisition = match &parsed.acquisition {
-                    Some(name) => Some(
-                        AcquisitionArg::from_str(name, false)
-                            .map_err(|e| ForensicError::other("plan", e))?
-                            .into(),
-                    ),
-                    None => None,
-                };
-                let ev = evidence::open(&input, catalog, acquisition)?;
+                let (ev, scratch) = prepare_rerun(&lock, &input, work_dir, &seal, catalog)?;
                 report.push(frnsc_pipeline::plan::execute::rerun_check(
                     &lock,
                     approval.as_deref(),
@@ -854,6 +894,11 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                     Proposer::Ai { model, prompt } => format!("{model} (prompt {prompt})"),
                 };
                 println!("seal of plan {} proposed by {proposer}", s.plan);
+                if s.reproduced_at_seal() {
+                    println!("the sealer re-ran the lock and got this manifest before signing");
+                } else {
+                    println!("seal_version 1: signed without a re-run at seal time");
+                }
             }
             for c in &report.checks {
                 println!(
@@ -863,8 +908,14 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                     c.detail
                 );
             }
-            if report.passed() {
-                println!("VERIFIED");
+            if report.passed() && reproducing {
+                println!("REPRODUCED: the outputs are what this engine makes of this evidence");
+                Ok(ExitCode::SUCCESS)
+            } else if report.passed() {
+                println!(
+                    "INTEGRITY VERIFIED: the files are the ones sealed by a trusted key; the \
+                     analysis was not reproduced here (add --evidence to re-run it)"
+                );
                 Ok(ExitCode::SUCCESS)
             } else {
                 println!("NOT VERIFIED");
@@ -926,6 +977,64 @@ fn warn_if_unsealable() {
     for problem in problems {
         eprintln!("  {problem}");
     }
+}
+
+/// Opens the evidence a lock is to be re-run over, and picks the re-run's work directory:
+/// `work_dir`, or `<next_to>.verify-work`. Refuses a work directory inside the evidence.
+fn prepare_rerun(
+    lock: &[u8],
+    input: &std::path::Path,
+    work_dir: Option<PathBuf>,
+    next_to: &std::path::Path,
+    catalog: &Catalog,
+) -> ForensicResult<(evidence::Evidence, PathBuf)> {
+    let scratch = work_dir.unwrap_or_else(|| {
+        let mut name = next_to.to_path_buf().into_os_string();
+        name.push(".verify-work");
+        PathBuf::from(name)
+    });
+    if is_inside(&scratch, input) {
+        return Err(ForensicError::other(
+            "plan",
+            "the work directory must not be inside the evidence".to_string(),
+        ));
+    }
+    let parsed = Lock::from_json(&String::from_utf8_lossy(lock))?;
+    let acquisition = match &parsed.acquisition {
+        Some(name) => Some(
+            AcquisitionArg::from_str(name, false)
+                .map_err(|e| ForensicError::other("plan", e))?
+                .into(),
+        ),
+        None => None,
+    };
+    Ok((evidence::open(input, catalog, acquisition)?, scratch))
+}
+
+/// Re-runs `lock` over the evidence at `input` for `plan seal` and `plan cosign`: what the
+/// signature will vouch the run reproduces (forensic-rs ADR-0007, amended).
+fn reproduce(
+    lock: &[u8],
+    approval: Option<&std::path::Path>,
+    trust: &[PathBuf],
+    input: &std::path::Path,
+    work_dir: Option<PathBuf>,
+    next_to: &std::path::Path,
+    catalog: &Catalog,
+) -> ForensicResult<frnsc_plan::seal::Reproduction> {
+    let approval = approval.map(std::fs::read).transpose()?;
+    let trusted = read_trusted(trust)?;
+    let (ev, scratch) = prepare_rerun(lock, input, work_dir, next_to, catalog)?;
+    let manifest = frnsc_pipeline::plan::execute::rerun_manifest(
+        lock,
+        approval.as_deref(),
+        &trusted,
+        &ev,
+        catalog,
+        &scratch,
+    )
+    .map_err(|e| ForensicError::other("plan", format!("not signed: {e}")))?;
+    Ok(frnsc_plan::seal::Reproduction::of_manifest(&manifest))
 }
 
 fn seal_error(e: frnsc_plan::SealError) -> ForensicError {

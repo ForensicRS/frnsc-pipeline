@@ -99,7 +99,7 @@ fn an_approved_lock_runs_is_sealed_after_its_approval_and_verifies_with_a_rerun(
         // Tests run on working trees: the engine may be dirty (frnsc-plan tests the refusal).
         allow_dirty_engine: true,
     };
-    let seal = frnsc_plan::seal::seal(&files, ai(), None, &examiner)
+    let seal = frnsc_plan::seal::seal(&files, ai(), None, &common::own_manifest(&gated), &examiner)
         .unwrap()
         .to_json()
         .unwrap();

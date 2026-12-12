@@ -88,12 +88,19 @@ is serial and its manifest names the plan and the lock.
 
 A seal signs a locked run (forensic-rs `docs/adr/0007-sealing.md`, implemented in frnsc-plan):
 a DSSE envelope around the digests of the plan, the lock and the run's manifest, the engine,
-and who proposed the plan. Verifying it needs no AI and no network.
+and who proposed the plan. `plan seal` and `plan cosign` re-run the lock over the evidence first
+and sign only if that gives the run's manifest byte for byte. Verifying needs no AI and no
+network:
+
+- without `--evidence`, `plan verify` reports **INTEGRITY VERIFIED**: the files are the ones a
+  trusted key sealed (and the sealer re-ran them before signing);
+- with `--evidence`, it re-runs the lock itself and reports **REPRODUCED**: the outputs are what
+  this engine makes of this evidence.
 
 ```sh
 cargo run --release -p frnsc-pipeline -- plan keygen --out examiner          # examiner.key (0600), examiner.pub
-cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --out seal.json
-cargo run --release -p frnsc-pipeline -- plan cosign seal.json --plan plan.json --lock plan.lock.json --run out/ --key reviewer.key
+cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --evidence path/to/C --out seal.json
+cargo run --release -p frnsc-pipeline -- plan cosign seal.json --plan plan.json --lock plan.lock.json --run out/ --key reviewer.key --evidence path/to/C
 cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json --lock plan.lock.json --run out/ --trust examiner.pub --evidence path/to/C
 ```
 
@@ -110,7 +117,7 @@ it.
 ```sh
 cargo run --release -p frnsc-pipeline -- plan approve --plan plan.json --lock plan.lock.json --key approver.key --ai-model <id> --prompt-file prompt.txt --out approval.json
 cargo run --release -p frnsc-pipeline -- plan run plan.lock.json --input path/to/C --out out/ --approval approval.json --trust approver.pub
-cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --ai-model <id> --prompt-file prompt.txt --out seal.json
+cargo run --release -p frnsc-pipeline -- plan seal --plan plan.json --lock plan.lock.json --run out/ --key examiner.key --ai-model <id> --prompt-file prompt.txt --approval approval.json --trust approver.pub --evidence path/to/C --out seal.json
 cargo run --release -p frnsc-pipeline -- plan verify seal.json --plan plan.json --lock plan.lock.json --run out/ --trust examiner.pub --trust approver.pub --approval approval.json
 ```
 
