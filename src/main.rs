@@ -500,6 +500,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                     s.parsers_skipped.len(),
                     out.join(&s.dir).display()
                 );
+                print_parser_gaps(s);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -715,6 +716,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                     s.parsers_skipped.len(),
                     out.join(&s.dir).display()
                 );
+                print_parser_gaps(s);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1064,5 +1066,20 @@ fn is_inside(path: &std::path::Path, root: &std::path::Path) -> bool {
     match (absolute(path), absolute(root)) {
         (Some(path), Some(root)) => path.starts_with(root),
         _ => false,
+    }
+}
+
+/// The parsers of a source that failed to start or wrote nothing, one line each kind, so a run
+/// that read nothing of an artifact says so (`summary.json` has each parser's counts).
+fn print_parser_gaps(s: &frnsc_pipeline::run::SourceSummary) {
+    if !s.parsers_failed.is_empty() {
+        println!("  failed to start: {}", s.parsers_failed.join(", "));
+    }
+    if let Some(empty) = s.parsers_empty.as_ref().filter(|e| !e.is_empty()) {
+        println!(
+            "  ran with no record ({}): {}",
+            empty.len(),
+            empty.join(", ")
+        );
     }
 }

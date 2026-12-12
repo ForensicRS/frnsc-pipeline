@@ -48,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Per-parser counts: in a serial run each source's `summary.json` entry gives every parser's
+  records, findings and errors (`parsers`), the parsers that ran with no record
+  (`parsers_empty`) and those that failed to start (`parsers_failed`; they used to be counted as
+  skipped, with a declined reason). `run` and `plan run` print both lists, and the MCP run result
+  carries them. A parallel run omits `parsers` and `parsers_empty`: it counts by task and runs the
+  correlated parsers as one module. Before, only a per-source total was reported, so a parser
+  that silently read nothing was invisible.
 - ShellBags: frnsc-winreg-activity's `windows.registry.shellbags` is in the standard catalog,
   so `run` and `plan init` include it. It reads both BagMRU roots: NTUSER and the user's
   `UsrClass.dat` (`HKU\<sid>_Classes`), where Windows 7 and later keep most of them. It plans

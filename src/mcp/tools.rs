@@ -272,6 +272,8 @@ fn run_plan(case: &Case, args: &Json, cx: &InvocationContext) -> CapabilityResul
                 "findings": s.findings,
                 "errors_total": s.errors_total,
                 "parsers_run": s.parsers_run.len(),
+                "parsers_failed": s.parsers_failed,
+                "parsers_empty": s.parsers_empty,
                 "refused_opens": s.lock.as_ref().map_or(0, |l| l.denied_total),
             })
         })

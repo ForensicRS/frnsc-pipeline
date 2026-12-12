@@ -35,6 +35,10 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   under `--work-dir` (default `<out>/.work`, never inside the evidence, removed after a
   successful run) and read back through a bounded cache; run errors are a bounded sample plus
   counts by kind (`errors_total`, `errors_by_kind` in `summary.json`).
+- **A parser that read nothing says so.** In a serial run, `summary.json` gives each parser's
+  records, findings and errors (`parsers`), names the parsers that ran with no record
+  (`parsers_empty`) and those that failed to start (`parsers_failed`), and `run` prints both
+  lists under each source.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

@@ -82,6 +82,25 @@ fn serial_run_writes_a_deterministic_timeline() {
     );
     assert!(s.records > 0);
     assert!(summary.gaps.iter().any(|g| g.crate_name == "frnsc-triage"));
+    // Every parser that ran has its counts, and they add up to the source's; the ones that
+    // wrote nothing are named.
+    let (parsers, empty) = (
+        s.parsers.as_ref().unwrap(),
+        s.parsers_empty.as_ref().unwrap(),
+    );
+    assert_eq!(parsers.keys().collect::<Vec<_>>(), {
+        let mut ran: Vec<_> = s.parsers_run.iter().collect();
+        ran.sort();
+        ran
+    });
+    assert_eq!(parsers.values().map(|c| c.records).sum::<u64>(), s.records);
+    assert!(parsers["windows.ntfs.mft"].records > 0);
+    assert!(!empty.contains(&"windows.ntfs.mft".to_string()));
+    assert!(empty.contains(&"windows.evtx".to_string()), "{empty:?}");
+    for id in empty {
+        assert_eq!(parsers[id].records, 0, "{id}");
+    }
+    assert!(s.parsers_failed.is_empty(), "{:?}", s.parsers_failed);
 
     let timeline = read(a.path(), "timeline.jsonl");
     // The deleted tool is in the timeline, graded as deleted metadata.
@@ -105,6 +124,10 @@ fn parallel_run_yields_the_same_records() {
     assert_eq!(serial.sources[0].records, parallel.sources[0].records);
     // Both pipelines finalize analyzers once per run, so they report the same findings.
     assert_eq!(serial.sources[0].findings, parallel.sources[0].findings);
+    // A parallel run can't attribute records to parsers (see `SourceSummary::parsers`).
+    assert!(serial.sources[0].parsers.is_some());
+    assert!(parallel.sources[0].parsers.is_none());
+    assert!(parallel.sources[0].parsers_empty.is_none());
 
     // Provenance ids depend on completion order; the records themselves must not.
     let records = |dir: &std::path::Path| {

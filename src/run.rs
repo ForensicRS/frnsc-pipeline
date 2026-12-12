@@ -106,6 +106,18 @@ pub struct SourceSummary {
     pub registry: bool,
     pub parsers_run: Vec<String>,
     pub parsers_skipped: Vec<SkippedParser>,
+    /// Parsers that failed to start (their error is in `errors`). Serial runs only: the
+    /// parallel result does not tell a failed start from a parser error.
+    pub parsers_failed: Vec<String>,
+    /// Parsers that ran and wrote no record, in run order: the source holds nothing for them,
+    /// or they missed it. Serial runs only (`None` in a parallel run, see `parsers`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parsers_empty: Option<Vec<String>>,
+    /// Per parser that ran or failed to start: its records, findings and errors. Serial runs
+    /// only: a parallel run counts by task, runs the correlated parsers as one module and does
+    /// not report which parsers declined, so its counts would not be per parser.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parsers: Option<std::collections::BTreeMap<String, ParserCounts>>,
     pub records: u64,
     pub findings: u64,
     /// The first errors in full (forensic-rs keeps a bounded sample; every error is also a
@@ -120,6 +132,43 @@ pub struct SourceSummary {
     /// For a locked run: what its view of the source refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<LockSummary>,
+}
+
+/// One parser's share of a source's run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ParserCounts {
+    pub records: u64,
+    pub findings: u64,
+    pub errors: u64,
+}
+
+/// Each parser's counts, and those of the parsers in `ran` that wrote no record, in run order.
+fn parser_counts(
+    ran: &[String],
+    stats: &std::collections::BTreeMap<String, forensic_rs::pipeline::parallel::TaskStats>,
+) -> (
+    std::collections::BTreeMap<String, ParserCounts>,
+    Vec<String>,
+) {
+    let counts: std::collections::BTreeMap<String, ParserCounts> = stats
+        .iter()
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                ParserCounts {
+                    records: s.items_processed,
+                    findings: s.findings_count,
+                    errors: s.errors_total,
+                },
+            )
+        })
+        .collect();
+    let empty = ran
+        .iter()
+        .filter(|id| counts.get(*id).is_none_or(|c| c.records == 0))
+        .cloned()
+        .collect();
+    (counts, empty)
 }
 
 /// What a locked run's view of a source refused (`crate::plan::fs::LockedFs`): opens of files
@@ -470,6 +519,7 @@ fn run_serial(
             }
         })
         .collect();
+    let (parsers, parsers_empty) = parser_counts(&result.parsers_run, &result.parser_stats);
     let summary = SourceSummary {
         label: source.label.clone(),
         locator: source.locator.to_string(),
@@ -477,6 +527,9 @@ fn run_serial(
         registry: source.registry.is_some(),
         parsers_run: result.parsers_run,
         parsers_skipped,
+        parsers_failed: result.parsers_failed,
+        parsers_empty: Some(parsers_empty),
+        parsers: Some(parsers),
         records: result.items_processed,
         findings: result.findings_count
             + source.findings.len() as u64
@@ -596,6 +649,9 @@ fn run_parallel(
         // (`ParallelPipelineResult` carries no such list) — a pre-existing gap in that result
         // type, not something to paper over here with a guess.
         parsers_skipped: Vec::new(),
+        parsers_failed: Vec::new(),
+        parsers_empty: None,
+        parsers: None,
         records: result.items_processed,
         findings: result.findings_count
             + source.findings.len() as u64
