@@ -61,8 +61,10 @@ enum Command {
     },
     /// Plans (what to run, by ForensicArtifacts definition) and their checks.
     Plan {
+        // Boxed: its variants are far larger than the other commands (clippy's
+        // large_enum_variant on Windows, where paths are bigger).
         #[command(subcommand)]
-        what: PlanCommand,
+        what: Box<PlanCommand>,
     },
     /// MCP forensic mode over stdio (forensic-rs ADR-0010): an AI proposes plans, this engine
     /// locks and runs them, and the examiner approves each lock and seals each run in a
@@ -501,7 +503,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Plan { what } => plan_command(what, &catalog),
+        Command::Plan { what } => plan_command(*what, &catalog),
         Command::Mcp {
             evidence,
             case_dir,
