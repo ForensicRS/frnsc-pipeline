@@ -326,6 +326,7 @@ pub(crate) fn hash_file(vfs: &dyn FileSystem, path: &str) -> ForensicResult<(u64
         attributes: 0,
         format: None,
         format_score: None,
+        link_target: None,
     };
     let address = hash_entry(vfs, &entry, Box::new(Sha256::new()))
         .map_err(|e| plan_error(format!("hashing {path}: {e}")))?;

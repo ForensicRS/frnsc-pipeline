@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A link's stored target is part of what a lock fixes: the inventory records it (forensic-rs
+  `InventoryEntry::link_target`), and a locked run passes `read_link` through as it passes
+  metadata. A lock made before for a source holding symlinks must be made again. `linux.units`
+  uses it to report masked units.
+
 - A folder source resolves its symlinks as a chroot (forensic-rs `StdVirtualFS::confined_to`): an
   absolute link (`etc/systemd/system/syslog.service -> /usr/lib/systemd/system/rsyslog.service`)
   is the collection's own file, never the examiner's. A relative link climbing out of the folder

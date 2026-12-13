@@ -46,6 +46,10 @@ impl FileSystem for RecordingFs {
         self.inner.metadata(path)
     }
 
+    fn read_link(&self, path: &FPath) -> ForensicResult<FPathBuf> {
+        self.inner.read_link(path)
+    }
+
     fn read_dir(
         &self,
         path: &FPath,
@@ -67,8 +71,9 @@ pub const DENIED_SAMPLE: usize = 100;
 
 /// A source as a locked run sees it: whole for listing, readable only where the lock says.
 ///
-/// Listings and metadata pass through: which paths exist, their kinds and sizes are fixed by
-/// the source's inventory digest, which the run verified against the lock. Content is not:
+/// Listings, metadata and link targets pass through: which paths exist, their kinds, sizes and
+/// where each link points are fixed by the source's inventory digest, which the run verified
+/// against the lock. Content is not:
 /// opening a file the lock does not name is refused as "not found", counted, and its path kept
 /// (the first [`DENIED_SAMPLE`] in path order), so the run can say what its plan left out. A
 /// missing path is plainly "not found", as on the source itself, and is not counted.
@@ -140,6 +145,10 @@ impl FileSystem for LockedFs {
 
     fn metadata(&self, path: &FPath) -> ForensicResult<VMetadata> {
         self.inner.metadata(path)
+    }
+
+    fn read_link(&self, path: &FPath) -> ForensicResult<FPathBuf> {
+        self.inner.read_link(path)
     }
 
     fn read_dir(
