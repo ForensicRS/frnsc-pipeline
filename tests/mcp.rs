@@ -261,6 +261,16 @@ fn a_model_proposes_an_examiner_approves_and_the_run_is_read_back_and_sealed() {
     assert_eq!(summary["manifest"], run["manifest"]);
     assert_eq!(summary["sources"][0]["records"], json!(records));
     assert_eq!(summary["sources"][0]["label"]["untrusted"], json!(true));
+    assert_eq!(summary["losses"]["total"], run["losses"]["total"]);
+    assert!(summary["losses"]["total"].is_u64(), "{summary}");
+    assert!(
+        summary["sources"][0]["losses"]["total"].is_u64(),
+        "{summary}"
+    );
+    assert!(
+        summary["sources"][0]["parsers_failed"].is_array(),
+        "{summary}"
+    );
     let findings = s.call("findings", json!({"run": "001"})).unwrap();
     assert!(findings["findings"].is_array());
 

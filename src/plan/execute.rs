@@ -23,7 +23,7 @@ use super::lock::{this_engine, Lock};
 use super::resolve::hash_file;
 use super::{plan_error, sha256_of_reader, validate};
 use crate::catalog::Catalog;
-use crate::evidence::{registry_from, Evidence, EvidenceSource};
+use crate::evidence::{as_registry, registry_from, Evidence, EvidenceSource};
 use crate::run::{build_inventory, run_with, RunLock, RunOptions, RunSummary, SourceLock};
 pub use frnsc_plan::approval::Approved;
 
@@ -270,13 +270,14 @@ fn check_sources(
         }
         let view = Arc::new(LockedFs::new(Arc::clone(&source.vfs), paths));
         let view_fs: Arc<dyn FileSystem> = Arc::clone(&view) as Arc<dyn FileSystem>;
-        let (registry, findings) = registry_from(&view_fs);
+        let (hives, findings) = registry_from(&view_fs);
         checked.push(SourceLock {
             view: EvidenceSource {
                 label: source.label.clone(),
                 locator: source.locator.clone(),
                 vfs: view_fs,
-                registry,
+                registry: as_registry(&hives),
+                hives,
                 acquisition: source.acquisition,
                 findings,
             },

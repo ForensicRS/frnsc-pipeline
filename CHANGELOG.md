@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `losses` in `summary.json` (per source and for the run), in `manifest.json` and in the MCP
+  `run_plan` and `run_summary` answers: how much was skipped, lost or left unread. `run` and
+  `plan run` print it, and with `--fail-on-loss` exit with status 3 when it is not zero.
+  `run_summary` also gives `parsers_failed`.
+- Registry hives whose cells a parser could not read get a finding in the source's
+  `findings.jsonl` (frnsc-hive `read_losses`).
+
+### Fixed
+
+- The console line of `run` and `plan run` counts every error, not the first 100 that are kept
+  in full.
+
 ### Security
 
 - A link's stored target is part of what a lock fixes: the inventory records it (forensic-rs

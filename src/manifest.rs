@@ -18,6 +18,7 @@ use serde::Serialize;
 
 use crate::catalog::{Catalog, Component};
 use crate::digest::Sha256;
+use crate::run::Losses;
 
 /// The manifest's own file name inside the output directory.
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -53,6 +54,8 @@ pub struct RunManifest {
     /// Trait backends the evidence layer builds sources from (e.g. the hive `Registry`). They
     /// shape output but have no versioned identity of their own yet; the crate names them.
     pub backends: Vec<BackendRef>,
+    /// What the run skipped, lost or left unread (see [`Losses`]).
+    pub losses: Losses,
     /// Every file written under the output directory, by relative path: `sha256:<hex>`.
     pub outputs: BTreeMap<String, String>,
 }
@@ -96,8 +99,14 @@ impl RunManifest {
             approval: None,
             components,
             backends,
+            losses: Losses::default(),
             outputs: hash_outputs(out_dir)?,
         })
+    }
+
+    pub fn with_losses(mut self, losses: Losses) -> Self {
+        self.losses = losses;
+        self
     }
 
     /// Names the plan and lock a locked run ran, and the approval it was gated on, if any.

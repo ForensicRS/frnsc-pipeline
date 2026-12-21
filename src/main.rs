@@ -53,6 +53,10 @@ enum Command {
         /// evidence; removed after a successful run.
         #[arg(long)]
         work_dir: Option<PathBuf>,
+        /// Exit with status 3 when anything was skipped, lost or left unread (`losses` in
+        /// summary.json and manifest.json). The output is written either way.
+        #[arg(long)]
+        fail_on_loss: bool,
     },
     /// List every crate the pipeline uses: parsers, formats, backends and gaps.
     Catalog {
@@ -288,6 +292,10 @@ enum PlanCommand {
         /// A trusted approver's .pub file (repeatable).
         #[arg(long, requires = "approval")]
         trust: Vec<PathBuf>,
+        /// Exit with status 3 when anything was skipped, lost or left unread (`losses` in
+        /// summary.json and manifest.json). The output is written either way.
+        #[arg(long)]
+        fail_on_loss: bool,
     },
     /// Resolve a plan against evidence into a lock: every input file with its sha256.
     Lock {
@@ -460,6 +468,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             parallel,
             workers,
             work_dir,
+            fail_on_loss,
         } => {
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) {
@@ -495,14 +504,14 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                     s.label,
                     s.records,
                     s.findings,
-                    s.errors.len(),
+                    s.errors_total,
                     s.parsers_run.len(),
                     s.parsers_skipped.len(),
                     out.join(&s.dir).display()
                 );
                 print_parser_gaps(s);
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(report_losses(&summary.losses, fail_on_loss))
         }
         Command::Plan { what } => plan_command(*what, &catalog),
         Command::Mcp {
@@ -656,6 +665,7 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
             work_dir,
             approval,
             trust,
+            fail_on_loss,
         } => {
             warn_if_unsealable();
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
@@ -711,14 +721,14 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                     s.label,
                     s.records,
                     s.findings,
-                    s.errors.len(),
+                    s.errors_total,
                     s.parsers_run.len(),
                     s.parsers_skipped.len(),
                     out.join(&s.dir).display()
                 );
                 print_parser_gaps(s);
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(report_losses(&summary.losses, fail_on_loss))
         }
         PlanCommand::Keygen { out } => {
             let key = ExaminerKey::generate();
@@ -1066,6 +1076,33 @@ fn is_inside(path: &std::path::Path, root: &std::path::Path) -> bool {
     match (absolute(path), absolute(root)) {
         (Some(path), Some(root)) => path.starts_with(root),
         _ => false,
+    }
+}
+
+/// The status of a run with `--fail-on-loss` that lost something. Not 1 (the run failed) nor 2
+/// (the arguments were wrong).
+const EXIT_LOSS: u8 = 3;
+
+/// Says what the run lost, if anything, and picks its exit status.
+fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> ExitCode {
+    if losses.total == 0 {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!(
+        "{} loss(es): {} parser error(s), {} source error(s), {} hive(s) with unreadable cells, \
+         {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
+        losses.total,
+        losses.parser_errors,
+        losses.source_errors,
+        losses.registry_reads,
+        losses.inventory_errors,
+        losses.parsers_without_catalog,
+        losses.unmounted
+    );
+    if fail_on_loss {
+        ExitCode::from(EXIT_LOSS)
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

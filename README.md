@@ -39,6 +39,13 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   records, findings and errors (`parsers`), names the parsers that ran with no record
   (`parsers_empty`) and those that failed to start (`parsers_failed`), and `run` prints both
   lists under each source.
+- **Loss is countable.** `summary.json` and `manifest.json` carry `losses`: a `total` and what
+  it is made of (parser errors, parts of a source that did not open, registry hives with
+  unreadable cells, inventory errors, parsers without a catalog, parts of the input not mounted).
+  It counts signals, not distinct objects. `run` and `plan run` take `--fail-on-loss` to exit
+  with status 3 when the total is not zero; the output is written either way. A real triage often
+  has losses (a collector cap, a dirty `Amcache.hve`), so read them before treating 3 as a
+  broken run. A parser that skips something without reporting it is not counted.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

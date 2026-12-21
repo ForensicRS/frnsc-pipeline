@@ -27,6 +27,8 @@ pub struct EvidenceSource {
     pub locator: EvidenceLocator,
     pub vfs: Arc<dyn FileSystem>,
     pub registry: Option<Arc<dyn Registry>>,
+    /// The hive reader behind `registry`, to ask after parsing what its reads could not use.
+    pub hives: Option<Arc<HiveRegistryReader>>,
     pub acquisition: Acquisition,
     /// Integrity findings raised while opening the source (e.g. hive log replay).
     pub findings: Vec<Finding>,
@@ -265,12 +267,13 @@ fn source(
     vfs: Arc<dyn FileSystem>,
     acquisition: Acquisition,
 ) -> EvidenceSource {
-    let (registry, findings) = registry_from(&vfs);
+    let (hives, findings) = registry_from(&vfs);
     EvidenceSource {
         label,
         locator,
         vfs,
-        registry,
+        registry: as_registry(&hives),
+        hives,
         acquisition,
         findings,
     }
@@ -280,9 +283,14 @@ fn source(
 /// reader's integrity findings. `None` when the source holds no machine hive. A source not laid
 /// out like a Windows volume (a triage collection) is searched by hive name
 /// ([`HiveRegistryReader::load_from_fs`]).
-pub fn registry_from(fs: &Arc<dyn FileSystem>) -> (Option<Arc<dyn Registry>>, Vec<Finding>) {
+pub fn registry_from(fs: &Arc<dyn FileSystem>) -> (Option<Arc<HiveRegistryReader>>, Vec<Finding>) {
     let (reader, findings) = HiveRegistryReader::load_from_fs(fs);
-    (reader.map(|r| Arc::new(r) as Arc<dyn Registry>), findings)
+    (reader.map(Arc::new), findings)
+}
+
+/// The reader as parsers see it.
+pub(crate) fn as_registry(hives: &Option<Arc<HiveRegistryReader>>) -> Option<Arc<dyn Registry>> {
+    hives.clone().map(|r| r as Arc<dyn Registry>)
 }
 
 /// The last two components of a folder (`kape/C`): short, and still tells two collections apart.

@@ -94,7 +94,99 @@ pub struct RunSummary {
     pub mode: &'static str,
     pub sources: Vec<SourceSummary>,
     pub unmounted: Vec<Unmounted>,
+    /// What was skipped, lost or left unread, over every source and the input itself.
+    pub losses: Losses,
     pub gaps: Vec<GapSummary>,
+}
+
+/// Signals that input was skipped, lost or left unread. `total` is zero only when none was
+/// seen. It counts signals, not distinct objects: an unreadable file can be both a parser error
+/// and an inventory error. A locked run's refused opens are not losses (the lock asked for them),
+/// and neither is a checksum or dirty-hive finding on data that was still read.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Losses {
+    pub total: u64,
+    /// Every parser error (`errors_total`).
+    pub parser_errors: u64,
+    /// Parts of a source that could not be opened, such as a hive that does not parse.
+    pub source_errors: u64,
+    /// Hives in which a parser's read met cells it could not use.
+    pub registry_reads: u64,
+    /// Entries or subtrees the inventory could not read.
+    pub inventory_errors: u64,
+    /// Parsers that could not look for their artifact for want of a catalog.
+    pub parsers_without_catalog: u64,
+    /// Parts of the input that did not become a source.
+    pub unmounted: u64,
+}
+
+impl Losses {
+    fn summed(mut self) -> Self {
+        self.total = self.parser_errors
+            + self.source_errors
+            + self.registry_reads
+            + self.inventory_errors
+            + self.parsers_without_catalog
+            + self.unmounted;
+        self
+    }
+
+    fn of_run(sources: &[SourceSummary], unmounted: usize) -> Self {
+        let mut all = Self {
+            unmounted: unmounted as u64,
+            ..Self::default()
+        };
+        for one in sources.iter().map(|s| s.losses) {
+            all.parser_errors += one.parser_errors;
+            all.source_errors += one.source_errors;
+            all.registry_reads += one.registry_reads;
+            all.inventory_errors += one.inventory_errors;
+            all.parsers_without_catalog += one.parsers_without_catalog;
+        }
+        all.summed()
+    }
+
+    fn of_source(
+        source: &EvidenceSource,
+        parser_errors: u64,
+        registry_reads: u64,
+        inventory: &InventorySummary,
+        parsers_without_catalog: u64,
+    ) -> Self {
+        Self {
+            parser_errors,
+            source_errors: source
+                .findings
+                .iter()
+                .filter(|f| f.category == FindingCategory::ProcessingError)
+                .count() as u64,
+            registry_reads,
+            inventory_errors: inventory.errors,
+            parsers_without_catalog,
+            ..Self::default()
+        }
+        .summed()
+    }
+}
+
+/// Appends what the hive reader could not use while the parsers read it to
+/// `<dir>/findings.jsonl`, and returns how many findings that was.
+fn hive_losses(source: &EvidenceSource, dir: &Path) -> ForensicResult<u64> {
+    let losses = source
+        .hives
+        .as_ref()
+        .map(|h| h.read_losses())
+        .unwrap_or_default();
+    if losses.is_empty() {
+        return Ok(0);
+    }
+    let mut findings = OpenOptions::new()
+        .append(true)
+        .open(dir.join("findings.jsonl"))?;
+    for finding in &losses {
+        write_finding(&mut findings, finding)?;
+    }
+    Ok(losses.len() as u64)
 }
 
 #[derive(Debug, Serialize)]
@@ -129,6 +221,7 @@ pub struct SourceSummary {
     pub errors_by_kind: std::collections::BTreeMap<String, u64>,
     /// What the source's inventory listed.
     pub inventory: InventorySummary,
+    pub losses: Losses,
     /// For a locked run: what its view of the source refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<LockSummary>,
@@ -329,6 +422,7 @@ pub(crate) fn run_with(
         sources.push(summary);
     }
     let mode = if opts.parallel { "parallel" } else { "serial" };
+    let losses = Losses::of_run(&sources, evidence.unmounted.len());
     let summary = RunSummary {
         tool: env!("CARGO_PKG_NAME"),
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -336,6 +430,7 @@ pub(crate) fn run_with(
         mode,
         sources,
         unmounted: evidence.unmounted.clone(),
+        losses,
         gaps: gaps(catalog),
     };
     let mut w = BufWriter::new(File::create(opts.out_dir.join("summary.json"))?);
@@ -349,7 +444,8 @@ pub(crate) fn run_with(
         crate::plan::execute::recheck_inputs(l)?;
     }
     // Last: it hashes everything written above.
-    let mut manifest = RunManifest::build(&opts.out_dir, catalog, mode, components)?;
+    let mut manifest =
+        RunManifest::build(&opts.out_dir, catalog, mode, components)?.with_losses(losses);
     if let Some(l) = lock {
         manifest = manifest.with_lock(l.plan.clone(), l.lock.clone(), l.approval.clone());
     }
@@ -400,7 +496,7 @@ fn write_finding(w: &mut impl Write, f: &Finding) -> ForensicResult<()> {
 fn no_catalog_finding<'a>(
     descriptors: impl Iterator<Item = &'a ParserDescriptor>,
     sources: &TriageSources,
-) -> Option<Finding> {
+) -> Option<(Finding, u64)> {
     if sources.catalog().is_some() {
         return None;
     }
@@ -412,7 +508,7 @@ fn no_catalog_finding<'a>(
         return None;
     }
     needs_catalog.sort();
-    Some(
+    Some((
         Finding::new(
             FindingSeverity::Low,
             FindingCategory::Other("NoArtifactCatalog".to_string()),
@@ -428,7 +524,15 @@ fn no_catalog_finding<'a>(
              `parsers_skipped`.",
             needs_catalog.join(", ")
         )),
-    )
+        needs_catalog.len() as u64,
+    ))
+}
+
+fn split_no_catalog(found: Option<(Finding, u64)>) -> (Vec<Finding>, u64) {
+    match found {
+        Some((finding, parsers)) => (vec![finding], parsers),
+        None => (Vec::new(), 0),
+    }
 }
 
 fn context(opts: &RunOptions, store: ProvenanceStore) -> TriageContext {
@@ -472,9 +576,8 @@ fn run_serial(
         }
     };
     let sources = source.sources(resolver).with_inventory(inventory);
-    let extra_findings: Vec<Finding> = no_catalog_finding(registry.descriptors(), &sources)
-        .into_iter()
-        .collect();
+    let (extra_findings, without_catalog) =
+        split_no_catalog(no_catalog_finding(registry.descriptors(), &sources));
     let out = outputs(dir, source, &extra_findings)?;
     let ctx = context(opts, store);
     let store = ctx.provenance_store();
@@ -501,6 +604,14 @@ fn run_serial(
         Some(l) => denied_summary(l, dir)?,
         None => (None, 0),
     };
+    let registry_reads = hive_losses(source, dir)?;
+    let losses = Losses::of_source(
+        source,
+        result.errors.total(),
+        registry_reads,
+        &inventory_summary,
+        without_catalog,
+    );
     let parsers_skipped = result
         .parsers_skipped
         .into_iter()
@@ -534,11 +645,13 @@ fn run_serial(
         findings: result.findings_count
             + source.findings.len() as u64
             + extra_findings.len() as u64
-            + lock_findings,
+            + lock_findings
+            + registry_reads,
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
         inventory: inventory_summary,
+        losses,
         lock: lock_summary,
     };
     Ok((summary, components))
@@ -588,10 +701,10 @@ fn run_parallel(
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
     let (inventory, inventory_summary) = inventory(source, resolver, dir)?;
     let sources = source.sources(resolver).with_inventory(inventory);
-    let extra_findings: Vec<Finding> =
-        no_catalog_finding(catalog.parsers().map(|(_, p)| p.descriptor()), &sources)
-            .into_iter()
-            .collect();
+    let (extra_findings, without_catalog) = split_no_catalog(no_catalog_finding(
+        catalog.parsers().map(|(_, p)| p.descriptor()),
+        &sources,
+    ));
     let out = outputs(dir, source, &extra_findings)?;
     let ctx = context(opts, store);
     let store = ctx.provenance_store();
@@ -638,6 +751,16 @@ fn run_parallel(
     // Before `run`, which consumes the tasks.
     let components = pipeline.components();
     let result = pipeline.run()?;
+    // The sinks own the output files: release them before appending to the findings.
+    drop(pipeline);
+    let registry_reads = hive_losses(source, dir)?;
+    let losses = Losses::of_source(
+        source,
+        result.errors.total(),
+        registry_reads,
+        &inventory_summary,
+        without_catalog,
+    );
     let summary = SourceSummary {
         label: source.label.clone(),
         locator: source.locator.to_string(),
@@ -655,7 +778,8 @@ fn run_parallel(
         records: result.items_processed,
         findings: result.findings_count
             + source.findings.len() as u64
-            + extra_findings.len() as u64,
+            + extra_findings.len() as u64
+            + registry_reads,
         errors: result
             .errors
             .iter()
@@ -664,6 +788,7 @@ fn run_parallel(
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
         inventory: inventory_summary,
+        losses,
         lock: None,
     };
     Ok((summary, components))

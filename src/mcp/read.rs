@@ -91,6 +91,8 @@ pub(crate) fn run_summary(run_dir: &Path) -> CapabilityResult<Json> {
                 "records": s["records"],
                 "findings": s["findings"],
                 "errors_total": s["errors_total"],
+                "losses": s["losses"],
+                "parsers_failed": s["parsers_failed"],
                 "errors_by_kind": s["errors_by_kind"],
                 "errors": untrusted(s["errors"].clone()),
                 "parsers_run": s["parsers_run"],
@@ -104,6 +106,7 @@ pub(crate) fn run_summary(run_dir: &Path) -> CapabilityResult<Json> {
         "manifest": manifest,
         "reproducible": reproducible,
         "mode": summary["mode"],
+        "losses": summary["losses"],
         "sources": sources,
         "unmounted": untrusted(summary["unmounted"].clone()),
     }))
