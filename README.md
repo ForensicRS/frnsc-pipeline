@@ -219,8 +219,10 @@ cargo test -p frnsc-pipeline
 - **Symbolic links** inside a collection are not followed by walk-based discovery.
 - **Parallel mode:** records are written in completion order, and provenance ids follow that
   order. Record content is the same as in serial mode.
-- **Shortcuts and Jump Lists:** `windows.lnk` and `windows.jumplists` run under `run` and
-  `bench`, but declare no ForensicArtifacts definition yet, so they cannot be planned.
+- **Shortcuts and Jump Lists in locked runs:** only the links in Recent (Windows and Office) and
+  Startup are read. Links in the Start Menu, on the Desktop or planted elsewhere need an ordinary
+  run. On a flat collection a lock names no `.lnk`, and Jump Lists are found by file name only
+  when none is at its normal location.
 - **Gaps:** crates that parse an artifact but have no parser factory yet are listed as gaps in
   `summary.json` for each run (`cargo run -p frnsc-pipeline -- catalog` shows the current list).
   Prefetch, SRUM and event logs are no longer gaps: they run as `windows.prefetch`,

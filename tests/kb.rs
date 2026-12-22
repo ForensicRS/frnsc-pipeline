@@ -123,20 +123,24 @@ fn rows_are_sorted_by_definition_name() {
 /// 2026-12-22: frnsc-artifacts maps `NTFSLogFile` to `WindowsArtifacts::LogFile` and no parser reads
 /// it yet, so it is a gap rather than unmapped: 1 -> 2 gap, 653 -> 652 unmapped (83 + 2 + 652 = 737).
 /// The two gaps are scheduled tasks and `$LogFile`.
+///
+/// 2026-12-22: frnsc-shell's `windows.lnk` and `windows.jumplists` declare
+/// `WindowsUserRecentFiles`, `WindowsStartupFolders` and the automatic and custom destinations
+/// definitions: 83 -> 87 parser, 652 -> 648 unmapped (87 + 2 + 648 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
     let counts = report.counts();
     assert_eq!(
         counts.get(&Status::Parser),
-        Some(&83),
+        Some(&87),
         "{}",
         report.summary()
     );
     assert_eq!(counts.get(&Status::Gap), Some(&2), "{}", report.summary());
     assert_eq!(
         counts.get(&Status::Unmapped),
-        Some(&652),
+        Some(&648),
         "{}",
         report.summary()
     );
@@ -200,7 +204,7 @@ fn the_parser_column_agrees_with_the_status() {
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&83));
+    assert_eq!(report.covering_counts().get("declared"), Some(&87));
     assert_eq!(report.covering_counts().get("inferred"), Some(&0));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
         assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
@@ -393,7 +397,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("737 definitions: 83 parser, 2 gap, 652 unmapped"),
+        table.contains("737 definitions: 87 parser, 2 gap, 648 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );

@@ -251,7 +251,7 @@ fn plan_run_takes_fail_on_loss_too() {
         serde_json::from_slice(&std::fs::read(dir.path().join("clean/out/summary.json")).unwrap())
             .unwrap();
     assert_eq!(summary["sources"][0]["lock"]["denied_total"], 1);
-    assert_eq!(summary["sources"][0]["errors_total"], 1);
+    assert_eq!(summary["sources"][0]["errors_total"], 0);
     assert_eq!(summary["losses"]["total"], 0);
     let (code, text) = locked_run("bad", &[7u8; 8192], &["--fail-on-loss"]);
     assert_eq!(code, Some(3), "{text}");

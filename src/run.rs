@@ -30,6 +30,7 @@ use crate::catalog::{Catalog, Component};
 use crate::evidence::{Evidence, EvidenceSource, Unmounted};
 use crate::kb;
 use crate::manifest::RunManifest;
+use crate::plan::fs::LockedFs;
 use crate::skip::{self, SkippedParser};
 
 pub struct RunOptions {
@@ -430,7 +431,7 @@ pub(crate) struct SourceLock {
     /// The source with its filesystem replaced by the locked view, and its registry and
     /// integrity findings rebuilt over that view.
     pub view: EvidenceSource,
-    pub fs: Arc<crate::plan::fs::LockedFs>,
+    pub fs: Arc<LockedFs>,
     /// The inventory listed and checked against the lock before the run.
     pub inventory_file: PathBuf,
     pub inventory_summary: InventorySummary,
@@ -715,7 +716,10 @@ fn run_serial(
                 let parser = all.get(id).ok_or_else(|| {
                     ForensicError::other("plan", format!("no parser {id} in this build"))
                 })?;
-                registry.register(Arc::clone(parser))?;
+                registry.register(Arc::new(HideRefusals {
+                    inner: Arc::clone(parser),
+                    fs: Arc::clone(&l.fs),
+                }))?;
             }
             let inventory: Arc<dyn forensic_rs::inventory::Inventory> = Arc::new(file);
             (registry, &l.view, inventory, l.inventory_summary.clone())
@@ -810,14 +814,60 @@ fn run_serial(
     Ok((summary, components))
 }
 
-/// The parser errors that are only the lock refusing a file the plan left out. They stay in the
-/// summary's errors and are no loss: that file was not asked for. Only kept errors can be told
-/// apart, so past the first ones kept a refusal still counts.
+/// Whether `error` is only the lock refusing a file the plan left out: that file was not asked
+/// for, so it is no loss.
+fn is_refusal(fs: &LockedFs, error: &ForensicError) -> bool {
+    error.kind() == ErrorKind::NotFound && error.path().is_some_and(|p| fs.is_refused(p))
+}
+
+/// A parser of a locked run, without the errors that are only refusals. A parser that lists
+/// every file of its kind gets one for each the plan left out, more than the pipeline keeps, so
+/// they cannot be told apart afterwards. The view counts them and one finding reports them.
+struct HideRefusals {
+    inner: Arc<dyn ArtifactParserFactory>,
+    fs: Arc<LockedFs>,
+}
+
+impl ArtifactParserFactory for HideRefusals {
+    fn descriptor(&self) -> &ParserDescriptor {
+        self.inner.descriptor()
+    }
+
+    fn can_parse(&self, ctx: &ParseContext<'_>) -> bool {
+        self.inner.can_parse(ctx)
+    }
+
+    fn open(&self, ctx: &ParseContext<'_>) -> ForensicResult<ParserRun> {
+        let fs = Arc::clone(&self.fs);
+        Ok(match self.inner.open(ctx)? {
+            ParserRun::Pull(stream) => ParserRun::pull(
+                stream.filter(move |item| !item.as_ref().is_err_and(|e| is_refusal(&fs, e))),
+            ),
+            ParserRun::Push(drive) => {
+                ParserRun::push(move |out| drive(&mut HidingOutput { out, fs }))
+            }
+        })
+    }
+}
+
+struct HidingOutput<'a> {
+    out: &'a mut dyn ParserOutput,
+    fs: Arc<LockedFs>,
+}
+
+impl ParserOutput for HidingOutput<'_> {
+    fn emit(&mut self, record: ForensicResult<ForensicData>) -> OutputFlow {
+        if record.as_ref().is_err_and(|e| is_refusal(&self.fs, e)) {
+            return OutputFlow::Continue;
+        }
+        self.out.emit(record)
+    }
+}
+
+/// The refusals among the kept errors: what `HideRefusals` cannot see, a parser failing to start
+/// on a refused file.
 fn refused_by_the_lock(lock: &SourceLock, kept: &[ForensicError]) -> u64 {
-    kept.iter()
-        .filter(|e| e.kind() == ErrorKind::NotFound)
-        .filter(|e| e.path().is_some_and(|p| lock.fs.is_refused(p)))
-        .count() as u64
+    kept.iter().filter(|e| is_refusal(&lock.fs, e)).count() as u64
 }
 
 /// What the locked view refused, for the summary, and as one finding appended to

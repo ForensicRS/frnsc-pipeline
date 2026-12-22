@@ -268,7 +268,7 @@ const LINK_CLSID: [u8; 16] = [
 
 /// A minimal [MS-SHLLINK] file: the header with its three times, a relative path and the
 /// terminal block.
-fn shell_link(relative_path: &str) -> Vec<u8> {
+pub fn shell_link(relative_path: &str) -> Vec<u8> {
     const HAS_RELATIVE_PATH: u32 = 0x08;
     const IS_UNICODE: u32 = 0x80;
     let mut b = vec![0u8; 0x4C];
@@ -287,7 +287,7 @@ fn shell_link(relative_path: &str) -> Vec<u8> {
 }
 
 /// A `*.customDestinations-ms` file with one tasks category holding `links`.
-fn custom_destinations(links: &[Vec<u8>]) -> Vec<u8> {
+pub fn custom_destinations(links: &[Vec<u8>]) -> Vec<u8> {
     const VERSION: u32 = 2;
     const TASKS: u32 = 2;
     const FOOTER: u32 = 0xBABF_FBAB;

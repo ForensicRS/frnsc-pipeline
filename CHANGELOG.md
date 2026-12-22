@@ -19,9 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Shortcuts and Jump Lists (the new frnsc-shell crate): `windows.lnk` and `windows.jumplists` are
   in the standard catalog, so `run` and `bench` include them, and the resolver can open one
-  `.lnk`, automatic destinations or custom destinations file. The two parsers declare no
-  ForensicArtifacts definition yet, so they cannot be planned: `plan init`, locked runs and MCP
-  plans leave them out.
+  `.lnk`, automatic destinations or custom destinations file. Both can be planned (737
+  definitions: 87 parser, 2 gap, 648 unmapped), with limits: a locked run reads only the links in
+  Recent (Windows and Office) and Startup; links in the Start Menu, on the Desktop or planted
+  elsewhere need an ordinary run. On a flat collection a lock names no `.lnk`, and Jump Lists are
+  found by file name only when none is at its normal location.
 - `run --recover-deleted` carves deleted registry keys and values from every hive into
   `<source>/recovered.jsonl`, one line each with its hive and cell offset. They never enter
   `timeline.jsonl`. The manifest records it (`recover_deleted`), and `summary.json` counts the
@@ -37,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `run_summary` also gives `parsers_failed`. `losses.limits` counts the parser errors that are
   a limit of ours (such as the registry collector's cap) and `losses.damage` everything else.
   `--fail-on-loss` stays strict: it fails on both. In a locked run, a parser error that is only
-  the lock refusing a file the plan left out is no loss; the file is listed under `lock.denied`.
+  the lock refusing a file the plan left out is no loss and is not listed in `errors`, however
+  many there are; the file is counted and listed under `lock.denied`.
 - A dirty registry hive read without its transaction logs counts as a loss
   (`losses.unreplayed_hives`), as a dirty ESE database or `Amcache.hve` does.
 - Registry hives whose cells a parser could not read get a finding in the source's

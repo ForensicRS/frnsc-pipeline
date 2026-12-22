@@ -45,8 +45,8 @@ jobs:
         frnsc-ole = { git = "https://github.com/ForensicRS/frnsc-ole", branch = "master" }
         frnsc-mcp = { git = "https://github.com/ForensicRS/frnsc-mcp", branch = "main" }
         frnsc-plan = { git = "https://github.com/ForensicRS/frnsc-plan", branch = "main" }
-        frnsc-shell = { git = "https://github.com/ForensicRS/frnsc-shell", branch = "main" }
         frnsc-prefetch = { git = "https://github.com/ForensicRS/frnsc-prefetch", branch = "V14" }
+        frnsc-shell = { git = "https://github.com/ForensicRS/frnsc-shell", branch = "main" }
         frnsc-sqlite = { git = "https://github.com/ForensicRS/frnsc-sqlite", branch = "V14" }
         frnsc-vsys = { git = "https://github.com/ForensicRS/frnsc-vsys", branch = "main" }
         frnsc-winevt = { git = "https://github.com/ForensicRS/frnsc-winevt", branch = "master" }
