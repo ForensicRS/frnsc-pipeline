@@ -749,6 +749,9 @@ fn plan_command(what: PlanCommand, catalog: &Catalog) -> ForensicResult<ExitCode
                     out.join(&s.dir).display()
                 );
                 print_parser_gaps(s);
+                if let Some(lock) = &s.lock {
+                    print_not_offered(&lock.not_offered);
+                }
             }
             Ok(report_losses(&summary.losses, fail_on_loss))
         }
@@ -1129,6 +1132,26 @@ fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> Ex
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// How much of a source a locked run left out of what it offered its parsers, by format.
+fn print_not_offered(left_out: &frnsc_pipeline::plan::fs::NotOffered) {
+    if left_out.files == 0 {
+        return;
+    }
+    let formats: Vec<String> = left_out
+        .by_format
+        .iter()
+        .map(|(format, n)| format!("{format} {n}"))
+        .collect();
+    let formats = match formats.is_empty() {
+        true => "none of a known format".to_string(),
+        false => formats.join(", "),
+    };
+    println!(
+        "  files outside the lock, not offered to the parsers ({}): {formats}",
+        left_out.files
+    );
 }
 
 /// The parsers of a source that failed to start or wrote nothing, one line each kind, so a run

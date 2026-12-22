@@ -148,13 +148,15 @@ fn a_locked_run_reproduces_and_names_its_plan_and_lock() {
     let source = &summary.sources[0];
     assert_eq!(source.parsers_run, vec!["windows.evtx".to_string()]);
     assert!(source.records > 0);
-    // The parser also tries the System log, which the plan left out: it exists, so the
-    // refusal is counted and reported.
-    let refused = source.lock.as_ref().unwrap();
-    assert_eq!(refused.denied, vec![format!("{LOGS}/System.evtx")]);
+    // The parser also reads the System log, which the plan left out: it is not offered, only
+    // counted, so nothing is refused.
+    let outside = source.lock.as_ref().unwrap();
+    assert_eq!(outside.denied_total, 0, "{:?}", outside.denied);
+    assert_eq!(outside.not_offered.files, 2, "the System log and notes.txt");
+    assert_eq!(outside.not_offered.by_format.values().sum::<u64>(), 1);
     let findings =
         std::fs::read_to_string(out_a.path().join(&source.dir).join("findings.jsonl")).unwrap();
-    assert!(findings.contains("ReadOutsideLock"), "{findings}");
+    assert!(!findings.contains("ReadOutsideLock"), "{findings}");
 }
 
 #[test]

@@ -11,12 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `manifest_version` is 2. The manifest carries `losses` (and
   `max_registry_keys` when set), so a manifest from an older build never compares equal.
+- In a locked run the parsers get an inventory of only what the lock names, so one that finds its
+  files there no longer tries, and is refused, every file the plan left out. A `ReadOutsideLock`
+  finding and `lock.denied` now mean that a parser reached outside the lock by itself; that is
+  still refused and reported. The `inventory.jsonl` written out is still the whole source's.
 - **Breaking for library users:** `evidence::registry_from` returns the concrete
   `HiveRegistryReader` (`Option<Arc<HiveRegistryReader>>`), not `Option<Arc<dyn Registry>>`, and
   `EvidenceSource` has a new public field, `hives`, that code building one must set.
 
 ### Added
 
+- A locked run says how much of each source its lock left out: `lock.not_offered` in
+  `summary.json` (`files`, and `by_format` for those of a recognized format), printed by
+  `plan run` and given by the MCP `run_plan` and `run_summary` answers.
 - Shortcuts and Jump Lists (the new frnsc-shell crate): `windows.lnk` and `windows.jumplists` are
   in the standard catalog, so `run` and `bench` include them, and the resolver can open one
   `.lnk`, automatic destinations or custom destinations file. Both can be planned (737
@@ -52,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A locked run reads a file the lock found by its name alone even when a file of another
+  definition of the same parser, not in the plan, is at its normal location. Before, the parser
+  saw that one, did not search by name, and left the locked file unread without a word.
 - The console line of `run` and `plan run` counts every error, not the first 100 that are kept
   in full.
 

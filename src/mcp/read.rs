@@ -99,6 +99,7 @@ pub(crate) fn run_summary(run_dir: &Path) -> CapabilityResult<Json> {
                 "parsers_skipped": skipped,
                 "inventory": s["inventory"],
                 "refused_opens": s["lock"]["denied_total"],
+                "not_offered": s["lock"]["not_offered"],
             })
         })
         .collect();

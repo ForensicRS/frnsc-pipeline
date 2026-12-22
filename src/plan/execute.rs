@@ -6,7 +6,8 @@
 //! sources (count, labels, locators), a source's inventory digest, or any input's size or
 //! sha256. Then each source is replaced by a [`LockedFs`] over its locked files (listing and
 //! metadata whole, content only where the lock says), the hive registry is rebuilt over that
-//! view, and the run's manifest names the plan and the lock.
+//! view, the parsers get an inventory of only what the lock names, and the run's manifest names
+//! the plan and the lock.
 //!
 //! A run can be gated on an approval of its lock (forensic-rs ADR-0009): the caller checks it
 //! with [`check_approval`], and the manifest then names the approval too.
@@ -285,6 +286,11 @@ fn check_sources(
             inventory_file: PathBuf::from(&inventory_file),
             inventory_summary,
             parsers: locked.tasks.iter().map(|t| t.parser.clone()).collect(),
+            directories: locked
+                .tasks
+                .iter()
+                .flat_map(|t| t.directories.iter().cloned())
+                .collect(),
             correlator: lock
                 .analyzers
                 .iter()

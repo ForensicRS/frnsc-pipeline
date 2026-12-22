@@ -245,12 +245,13 @@ fn plan_run_takes_fail_on_loss_too() {
     let good = frnsc_winevt::fixtures::evtx_file("Security");
     let (code, text) = locked_run("clean", &good, &["--fail-on-loss"]);
     assert_eq!(code, Some(0), "{text}");
-    // The plan takes only the Security log, so the lock refused the System log. That is what was
-    // asked for: listed, not lost.
+    // The plan takes only the Security log, so the System log was not offered to the parser. That
+    // is what was asked for: counted, not lost.
     let summary: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("clean/out/summary.json")).unwrap())
             .unwrap();
-    assert_eq!(summary["sources"][0]["lock"]["denied_total"], 1);
+    assert_eq!(summary["sources"][0]["lock"]["denied_total"], 0);
+    assert_eq!(summary["sources"][0]["lock"]["not_offered"]["files"], 2);
     assert_eq!(summary["sources"][0]["errors_total"], 0);
     assert_eq!(summary["losses"]["total"], 0);
     let (code, text) = locked_run("bad", &[7u8; 8192], &["--fail-on-loss"]);

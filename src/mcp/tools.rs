@@ -276,6 +276,7 @@ fn run_plan(case: &Case, args: &Json, cx: &InvocationContext) -> CapabilityResul
                 "parsers_failed": s.parsers_failed,
                 "parsers_empty": s.parsers_empty,
                 "refused_opens": s.lock.as_ref().map_or(0, |l| l.denied_total),
+                "not_offered": s.lock.as_ref().map(|l| &l.not_offered),
             })
         })
         .collect();

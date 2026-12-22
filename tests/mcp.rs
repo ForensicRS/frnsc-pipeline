@@ -251,6 +251,7 @@ fn a_model_proposes_an_examiner_approves_and_the_run_is_read_back_and_sealed() {
     assert_eq!(run["run"], json!(true), "{run}");
     assert_eq!(run["reproducible"], json!(true));
     assert_eq!(run["sources"][0]["refused_opens"], json!(0));
+    assert!(run["sources"][0]["not_offered"]["files"].is_u64(), "{run}");
     let records = run["sources"][0]["records"].as_u64().unwrap();
     assert!(records >= 2, "{records}");
     assert!(run["seal_command"].as_str().unwrap().contains("plan seal"));

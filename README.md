@@ -43,8 +43,7 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   it is made of (parser errors, parts of a source that did not open, registry hives with
   unreadable cells, dirty hives read without their logs, inventory errors, parsers without a catalog, parts of the input not mounted).
   `limits` counts what stopped at a cap of ours and `damage` the rest.
-  In a locked run, a file the plan left out and a parser tried is listed under `lock.denied`,
-  not counted.
+  In a locked run, what the plan left out is no loss: it is under `lock` (see [Plans](#plans)).
   It counts signals, not distinct objects. `run` and `plan run` take `--fail-on-loss` to exit
   with status 3 when the total is not zero; the output is written either way. A real triage often
   has losses (a collector cap, a dirty `Amcache.hve`), so read them before treating 3 as a
@@ -100,10 +99,21 @@ cargo run --release -p frnsc-pipeline -- plan run plan.lock.json --input path/to
 ```
 
 `plan run` checks everything the lock names against the evidence and the build and refuses,
-writing nothing, on any difference. It then reads only the locked files: opening any other
-file is refused and reported (`summary.json` `lock`, and a `ReadOutsideLock` finding): every
-refusal is counted, and the first 100 refused paths, in path order, are listed. The run
-is serial and its manifest names the plan and the lock.
+writing nothing, on any difference. It then reads only the locked files. The run is serial and
+its manifest names the plan and the lock. For each source, `lock` in `summary.json` says what was
+outside it:
+
+- **`not_offered`**: the parsers get an inventory of only what the lock names, so one that finds
+  its files there (event logs, browser databases, shortcuts, Jump Lists, ...) never tries another.
+  `files` counts every file left out and `by_format` those of a recognized format, such as
+  `"frnsc-shell-lnk": 150`; `plan run` prints both. To see which they are, take the files of that
+  `format` in `inventory.jsonl`, which lists the whole source, that the lock does not name. To
+  read them, add their definition to the plan and lock it again.
+- **`denied_total`** and **`denied`**: a parser that reaches for another file by itself is refused
+  ("not found") and reported, with a `ReadOutsideLock` finding. Every refusal is counted, and the
+  first 100 refused paths, in path order, are listed. The Linux and NTFS parsers search the
+  filesystem and not the inventory, so a plan that selects only some of their definitions, or a
+  source with a file beside `$MFT` that no definition names (`$Boot`), still gives refusals.
 
 ## Seals
 
@@ -222,8 +232,8 @@ cargo test -p frnsc-pipeline
   order. Record content is the same as in serial mode.
 - **Shortcuts and Jump Lists in locked runs:** only the links in Recent (Windows and Office) and
   Startup are read. Links in the Start Menu, on the Desktop or planted elsewhere need an ordinary
-  run. On a flat collection a lock names no `.lnk`, and Jump Lists are found by file name only
-  when none is at its normal location.
+  run; `lock.not_offered` counts them. On a flat collection a lock names no `.lnk`, and Jump Lists
+  are found by file name only when none is at its normal location.
 - **Gaps:** crates that parse an artifact but have no parser factory yet are listed as gaps in
   `summary.json` for each run (`cargo run -p frnsc-pipeline -- catalog` shows the current list).
   Prefetch, SRUM and event logs are no longer gaps: they run as `windows.prefetch`,

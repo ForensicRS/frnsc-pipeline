@@ -30,7 +30,7 @@ use crate::catalog::{Catalog, Component};
 use crate::evidence::{Evidence, EvidenceSource, Unmounted};
 use crate::kb;
 use crate::manifest::RunManifest;
-use crate::plan::fs::LockedFs;
+use crate::plan::fs::{LockedFs, NotOffered};
 use crate::skip::{self, SkippedParser};
 
 pub struct RunOptions {
@@ -364,7 +364,7 @@ pub struct SourceSummary {
     /// Deleted keys and values written to `recovered.jsonl`, when the run was asked for them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovered: Option<u64>,
-    /// For a locked run: what its view of the source refused.
+    /// For a locked run: what of the source is outside the lock, and what was refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<LockSummary>,
 }
@@ -406,10 +406,12 @@ fn parser_counts(
     (counts, empty)
 }
 
-/// What a locked run's view of a source refused (`crate::plan::fs::LockedFs`): opens of files
-/// that exist on the source but are not in the lock.
+/// What of a source is outside a locked run's lock: the files its parsers were not offered, and
+/// the opens its view of the source refused (`crate::plan::fs::LockedFs`).
 #[derive(Debug, Clone, Serialize)]
 pub struct LockSummary {
+    /// Files the lock does not name, left out of the inventory the parsers got.
+    pub not_offered: NotOffered,
     /// Opens of an existing file the lock does not name, refused as "not found".
     pub denied_total: u64,
     /// The first of those paths, in path order: at most `crate::plan::fs::DENIED_SAMPLE` (100).
@@ -437,6 +439,8 @@ pub(crate) struct SourceLock {
     pub inventory_summary: InventorySummary,
     /// The locked tasks' parser ids.
     pub parsers: Vec<String>,
+    /// The directories the locked tasks' selectors matched.
+    pub directories: Vec<String>,
     pub correlator: bool,
     /// Every locked input, once: path, size and sha256. Checked before the run and again after
     /// it, so a file that changed while it was read can't end up in a manifest.
@@ -695,10 +699,11 @@ fn run_serial(
     store: ProvenanceStore,
     lock: Option<&SourceLock>,
 ) -> ForensicResult<(SourceSummary, BTreeSet<ComponentRef>)> {
-    let (registry, source, inventory, inventory_summary) = match lock {
+    let (registry, source, inventory, inventory_summary, not_offered) = match lock {
         None => {
             let (inventory, summary) = inventory(source, resolver, dir)?;
-            (catalog.parser_registry()?, source, inventory, summary)
+            let registry = catalog.parser_registry()?;
+            (registry, source, inventory, summary, NotOffered::default())
         }
         Some(l) => {
             // The listing checked against the lock is the one written out. Moved, not copied:
@@ -709,7 +714,8 @@ fn run_serial(
                 fs::copy(&l.inventory_file, &path)?;
                 fs::remove_file(&l.inventory_file)?;
             }
-            let file = crate::store::inventory::FileInventory::open(&path)?;
+            let whole = crate::store::inventory::FileInventory::open(&path)?;
+            let (offered, not_offered) = l.fs.offer(&whole, &l.directories)?;
             let all = catalog.parser_registry()?;
             let mut registry = ParserRegistry::new();
             for id in &l.parsers {
@@ -721,8 +727,9 @@ fn run_serial(
                     fs: Arc::clone(&l.fs),
                 }))?;
             }
-            let inventory: Arc<dyn forensic_rs::inventory::Inventory> = Arc::new(file);
-            (registry, &l.view, inventory, l.inventory_summary.clone())
+            let inventory: Arc<dyn forensic_rs::inventory::Inventory> = Arc::new(offered);
+            let summary = l.inventory_summary.clone();
+            (registry, &l.view, inventory, summary, not_offered)
         }
     };
     let sources = source.sources(resolver).with_inventory(inventory);
@@ -751,7 +758,7 @@ fn run_serial(
     // The sinks own the output files: release them before appending to the findings.
     drop(pipeline);
     let (lock_summary, lock_findings) = match lock {
-        Some(l) => denied_summary(l, dir)?,
+        Some(l) => lock_summary(l, not_offered, dir)?,
         None => (None, 0),
     };
     let (recovered, unrecovered) = match catalog.recover_deleted() {
@@ -820,9 +827,10 @@ fn is_refusal(fs: &LockedFs, error: &ForensicError) -> bool {
     error.kind() == ErrorKind::NotFound && error.path().is_some_and(|p| fs.is_refused(p))
 }
 
-/// A parser of a locked run, without the errors that are only refusals. A parser that lists
-/// every file of its kind gets one for each the plan left out, more than the pipeline keeps, so
-/// they cannot be told apart afterwards. The view counts them and one finding reports them.
+/// A parser of a locked run, without the errors that are only refusals. A parser that searches the
+/// filesystem itself instead of the inventory (the Linux and NTFS ones) gets one for each file
+/// the plan left out, which can be more than the pipeline keeps, so they cannot be told apart
+/// afterwards. The view counts them and one finding reports them.
 struct HideRefusals {
     inner: Arc<dyn ArtifactParserFactory>,
     fs: Arc<LockedFs>,
@@ -871,12 +879,17 @@ fn refused_by_the_lock(lock: &SourceLock, kept: &[ForensicError]) -> u64 {
     kept.iter().filter(|e| is_refusal(&lock.fs, e)).count() as u64
 }
 
-/// What the locked view refused, for the summary, and as one finding appended to
-/// `<dir>/findings.jsonl` when it refused anything. Deterministic: the view refuses by path
-/// alone, whatever is on the evidence.
-fn denied_summary(lock: &SourceLock, dir: &Path) -> ForensicResult<(Option<LockSummary>, u64)> {
+/// What was outside the lock, for the summary, and the refused opens as one finding appended to
+/// `<dir>/findings.jsonl` when there were any. Deterministic: the view refuses by path alone,
+/// whatever is on the evidence.
+fn lock_summary(
+    lock: &SourceLock,
+    not_offered: NotOffered,
+    dir: &Path,
+) -> ForensicResult<(Option<LockSummary>, u64)> {
     let (total, sample) = lock.fs.denied();
     let summary = LockSummary {
+        not_offered,
         denied_total: total,
         denied: sample.clone(),
     };
@@ -889,9 +902,9 @@ fn denied_summary(lock: &SourceLock, dir: &Path) -> ForensicResult<(Option<LockS
         format!("{total} open(s) of a file the lock does not name were refused"),
     )
     .with_description(format!(
-        "A locked run reads only the files its lock names. These files exist on the source \
-         (its inventory, checked against the lock, lists them) but are not in the lock, so \
-         their opens were answered \"not found\". If one of them matters, add the definition \
+        "A locked run reads only the files its lock names, and offers its parsers no others. \
+         A parser found these on the source by itself and tried them; they are not in the lock, \
+         so their opens were answered \"not found\". If one of them matters, add the definition \
          that names it to the plan and lock it again. First {} in path order: {}",
         sample.len(),
         sample.join(", ")

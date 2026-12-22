@@ -11,7 +11,8 @@
 //!
 //! Running a lock ([`execute`]) re-checks all of it first and refuses on any difference, then
 //! runs the parsers over a view of each source that reads only the locked files
-//! ([`fs::LockedFs`]): what the run reads is what the lock names.
+//! ([`fs::LockedFs`]), with an inventory that lists only them: what the run reads is what the lock
+//! names.
 //!
 //! The types live here until they are stable; then they move to forensic-rs (ADR-0002).
 

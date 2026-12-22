@@ -1,11 +1,14 @@
 //! Filesystem views for plans: one that records what a backend opens, so a lock can name it,
-//! and one that reads only what a lock names, so a locked run reads nothing else.
+//! and one that reads only what a lock names, so a locked run reads nothing else. With the
+//! second goes the inventory a locked run offers its parsers ([`LockedFs::offer`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use forensic_rs::inventory::{EntryKind, Inventory, InventoryWriter, MemoryInventory};
 use forensic_rs::prelude::*;
 use forensic_rs::traits::vfs::VMetadata;
+use serde::Serialize;
 
 use super::path_key;
 
@@ -69,6 +72,17 @@ impl FileSystem for RecordingFs {
 /// How many refused paths a [`LockedFs`] keeps by name; the rest are only counted.
 pub const DENIED_SAMPLE: usize = 100;
 
+/// The files of a source that its lock does not name, so a locked run did not offer them to its
+/// parsers. Counted, not listed: the run's `inventory.jsonl` lists every file of the source.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct NotOffered {
+    /// Every such file (or link), of any kind.
+    pub files: u64,
+    /// Those a format factory claims, by its name as `inventory.jsonl` gives it (`format`): the
+    /// ones a parser is likely to read.
+    pub by_format: BTreeMap<String, u64>,
+}
+
 /// A source as a locked run sees it: whole for listing, readable only where the lock says.
 ///
 /// Listings, metadata and link targets pass through: which paths exist, their kinds, sizes and
@@ -109,6 +123,35 @@ impl LockedFs {
     /// the lock does not name.
     pub fn is_refused(&self, path: &FPath) -> bool {
         !self.is_locked(path.as_str()) && self.inner.metadata(path).is_ok_and(|meta| !meta.is_dir())
+    }
+
+    /// The entries of `all`, the source's inventory, that a locked run offers its parsers: the
+    /// locked files, and `directories` (those a selector matched where it expects a file, which
+    /// the lock names but does not hash). Locating a parser's files among them finds what the
+    /// lock names, so a parser never tries a file only to be refused. What is left out is
+    /// counted. Kept in memory: like the locked paths, it grows with the lock, not the evidence.
+    pub fn offer(
+        &self,
+        all: &dyn Inventory,
+        directories: &[String],
+    ) -> ForensicResult<(MemoryInventory, NotOffered)> {
+        let directories: BTreeSet<String> =
+            directories.iter().map(|d| path_key(d, self.case)).collect();
+        let mut offered = MemoryInventory::new();
+        let mut left_out = NotOffered::default();
+        for entry in all.entries() {
+            let entry = entry?;
+            let key = path_key(&entry.path, self.case);
+            if self.files.contains(&key) || directories.contains(&key) {
+                offered.write(&entry)?;
+            } else if entry.kind != EntryKind::Directory {
+                left_out.files += 1;
+                if let Some(format) = entry.format {
+                    *left_out.by_format.entry(format).or_default() += 1;
+                }
+            }
+        }
+        Ok((offered, left_out))
     }
 
     /// Refused opens: the total, and the first [`DENIED_SAMPLE`] paths in path order.
@@ -175,6 +218,7 @@ impl FileSystem for LockedFs {
 
 #[cfg(test)]
 mod tests {
+    use forensic_rs::inventory::InventoryEntry;
     use forensic_rs::prelude::testing::InMemoryVirtualFileSystem;
 
     use super::*;
@@ -198,6 +242,45 @@ mod tests {
                 .with_file("Windows/notes.txt", b"x".to_vec()),
         );
         LockedFs::new(inner, ["Windows/System32/config/SYSTEM"])
+    }
+
+    #[test]
+    fn a_locked_run_is_offered_only_what_the_lock_names() {
+        let fs = locked();
+        let mut all = MemoryInventory::new();
+        for (path, kind, format) in [
+            ("Windows", EntryKind::Directory, None),
+            ("Windows/System32/config", EntryKind::Directory, None),
+            (
+                "/Windows/System32/config/SYSTEM",
+                EntryKind::File,
+                Some("hive"),
+            ),
+            ("Windows/System32/config/SAM", EntryKind::File, Some("hive")),
+            ("Windows/notes.txt", EntryKind::File, None),
+            ("Windows/link", EntryKind::Symlink, None),
+        ] {
+            all.write(&InventoryEntry {
+                path: path.to_string(),
+                kind,
+                size: None,
+                attributes: 0,
+                format: format.map(str::to_string),
+                format_score: None,
+                link_target: None,
+            })
+            .unwrap();
+        }
+        let (offered, left_out) = fs
+            .offer(&all, &["Windows/System32/config".to_string()])
+            .unwrap();
+        let paths: Vec<String> = offered.entries().map(|e| e.unwrap().path).collect();
+        assert_eq!(
+            paths,
+            ["Windows/System32/config", "/Windows/System32/config/SYSTEM"]
+        );
+        assert_eq!(left_out.files, 3);
+        assert_eq!(left_out.by_format, BTreeMap::from([("hive".into(), 1)]));
     }
 
     #[test]
