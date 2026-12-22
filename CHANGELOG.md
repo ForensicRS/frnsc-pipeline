@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `run_plan` and `run_summary` answers: how much was skipped, lost or left unread. `run` and
   `plan run` print it, and with `--fail-on-loss` exit with status 3 when it is not zero.
   `run_summary` also gives `parsers_failed`.
+- A dirty registry hive read without its transaction logs counts as a loss
+  (`losses.unreplayed_hives`), as a dirty ESE database or `Amcache.hve` does.
 - Registry hives whose cells a parser could not read get a finding in the source's
   `findings.jsonl` (frnsc-hive `read_losses`).
 

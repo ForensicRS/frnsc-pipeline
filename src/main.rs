@@ -1090,11 +1090,12 @@ fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> Ex
     }
     eprintln!(
         "{} loss(es): {} parser error(s), {} source error(s), {} hive(s) with unreadable cells, \
-         {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
+         {} dirty hive(s) without logs, {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
         losses.total,
         losses.parser_errors,
         losses.source_errors,
         losses.registry_reads,
+        losses.unreplayed_hives,
         losses.inventory_errors,
         losses.parsers_without_catalog,
         losses.unmounted

@@ -41,7 +41,7 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   lists under each source.
 - **Loss is countable.** `summary.json` and `manifest.json` carry `losses`: a `total` and what
   it is made of (parser errors, parts of a source that did not open, registry hives with
-  unreadable cells, inventory errors, parsers without a catalog, parts of the input not mounted).
+  unreadable cells, dirty hives read without their logs, inventory errors, parsers without a catalog, parts of the input not mounted).
   It counts signals, not distinct objects. `run` and `plan run` take `--fail-on-loss` to exit
   with status 3 when the total is not zero; the output is written either way. A real triage often
   has losses (a collector cap, a dirty `Amcache.hve`), so read them before treating 3 as a

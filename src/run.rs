@@ -102,7 +102,7 @@ pub struct RunSummary {
 /// Signals that input was skipped, lost or left unread. `total` is zero only when none was
 /// seen. It counts signals, not distinct objects: an unreadable file can be both a parser error
 /// and an inventory error. A locked run's refused opens are not losses (the lock asked for them),
-/// and neither is a checksum or dirty-hive finding on data that was still read.
+/// and neither is a checksum finding on data that was still read.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Losses {
     pub total: u64,
@@ -112,6 +112,8 @@ pub struct Losses {
     pub source_errors: u64,
     /// Hives in which a parser's read met cells it could not use.
     pub registry_reads: u64,
+    /// Dirty hives read without their transaction logs.
+    pub unreplayed_hives: u64,
     /// Entries or subtrees the inventory could not read.
     pub inventory_errors: u64,
     /// Parsers that could not look for their artifact for want of a catalog.
@@ -125,6 +127,7 @@ impl Losses {
         self.total = self.parser_errors
             + self.source_errors
             + self.registry_reads
+            + self.unreplayed_hives
             + self.inventory_errors
             + self.parsers_without_catalog
             + self.unmounted;
@@ -140,6 +143,7 @@ impl Losses {
             all.parser_errors += one.parser_errors;
             all.source_errors += one.source_errors;
             all.registry_reads += one.registry_reads;
+            all.unreplayed_hives += one.unreplayed_hives;
             all.inventory_errors += one.inventory_errors;
             all.parsers_without_catalog += one.parsers_without_catalog;
         }
@@ -161,6 +165,15 @@ impl Losses {
                 .filter(|f| f.category == FindingCategory::ProcessingError)
                 .count() as u64,
             registry_reads,
+            unreplayed_hives: source
+                .findings
+                .iter()
+                .filter(|f| {
+                    f.metadata
+                        .keys()
+                        .any(|k| k == frnsc_hive::reader::UNREPLAYED_LOGS_METADATA)
+                })
+                .count() as u64,
             inventory_errors: inventory.errors,
             parsers_without_catalog,
             ..Self::default()

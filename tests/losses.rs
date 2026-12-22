@@ -92,6 +92,18 @@ fn a_clean_collection_loses_nothing() {
     assert_eq!(summary.losses.total, 0, "{:?}", summary.losses);
 }
 
+/// A dirty hive with no transaction logs beside it may hold older data than the machine had.
+#[test]
+fn a_dirty_hive_read_without_its_logs_is_a_loss() {
+    let dir = TempDir::new("loss-dirty");
+    let mut hive = damaged_hive();
+    hive[4..8].copy_from_slice(&2u32.to_le_bytes());
+    hive[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let c = folder(dir.path(), &[(format!("{CONFIG}/SYSTEM"), hive)]);
+    let summary = run_over(&c, &dir.path().join("out"), false);
+    assert_eq!(summary.losses.unreplayed_hives, 1, "{:?}", summary.losses);
+}
+
 #[test]
 fn a_hive_that_cannot_be_opened_is_a_loss() {
     let dir = TempDir::new("loss-hive");
