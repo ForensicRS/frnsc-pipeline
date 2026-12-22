@@ -105,6 +105,12 @@ impl LockedFs {
         self.files.contains(&path_key(path, self.case))
     }
 
+    /// Whether an error about `path` can only be this view refusing it: a file the source has and
+    /// the lock does not name.
+    pub fn is_refused(&self, path: &FPath) -> bool {
+        !self.is_locked(path.as_str()) && self.inner.metadata(path).is_ok_and(|meta| !meta.is_dir())
+    }
+
     /// Refused opens: the total, and the first [`DENIED_SAMPLE`] paths in path order.
     pub fn denied(&self) -> (u64, Vec<String>) {
         self.denied

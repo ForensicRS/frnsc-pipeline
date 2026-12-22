@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `plan run` print it, and with `--fail-on-loss` exit with status 3 when it is not zero.
   `run_summary` also gives `parsers_failed`. `losses.limits` counts the parser errors that are
   a limit of ours (such as the registry collector's cap) and `losses.damage` everything else.
-  `--fail-on-loss` stays strict: it fails on both.
+  `--fail-on-loss` stays strict: it fails on both. In a locked run, a parser error that is only
+  the lock refusing a file the plan left out is no loss; the file is listed under `lock.denied`.
 - A dirty registry hive read without its transaction logs counts as a loss
   (`losses.unreplayed_hives`), as a dirty ESE database or `Amcache.hve` does.
 - Registry hives whose cells a parser could not read get a finding in the source's

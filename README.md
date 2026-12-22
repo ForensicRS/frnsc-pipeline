@@ -43,6 +43,8 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   it is made of (parser errors, parts of a source that did not open, registry hives with
   unreadable cells, dirty hives read without their logs, inventory errors, parsers without a catalog, parts of the input not mounted).
   `limits` counts what stopped at a cap of ours and `damage` the rest.
+  In a locked run, a file the plan left out and a parser tried is listed under `lock.denied`,
+  not counted.
   It counts signals, not distinct objects. `run` and `plan run` take `--fail-on-loss` to exit
   with status 3 when the total is not zero; the output is written either way. A real triage often
   has losses (a collector cap, a dirty `Amcache.hve`), so read them before treating 3 as a

@@ -217,9 +217,6 @@ fn plan_run_takes_fail_on_loss_too() {
     let locked_run = |name: &str, security: &[u8], flags: &[&str]| {
         let root = dir.path().join(name);
         let input = common::collection(&root, security);
-        // The plan takes only the Security log. A System log left in place would be refused by
-        // the lock and counted, so an exit of 3 would not be about the damaged log.
-        std::fs::remove_file(input.join(common::LOGS).join("System.evtx")).unwrap();
         let (lock, out) = (root.join("lock.json"), root.join("out"));
         let (code, text) = binary(&[
             "plan".as_ref(),
@@ -248,6 +245,14 @@ fn plan_run_takes_fail_on_loss_too() {
     let good = frnsc_winevt::fixtures::evtx_file("Security");
     let (code, text) = locked_run("clean", &good, &["--fail-on-loss"]);
     assert_eq!(code, Some(0), "{text}");
+    // The plan takes only the Security log, so the lock refused the System log. That is what was
+    // asked for: listed, not lost.
+    let summary: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("clean/out/summary.json")).unwrap())
+            .unwrap();
+    assert_eq!(summary["sources"][0]["lock"]["denied_total"], 1);
+    assert_eq!(summary["sources"][0]["errors_total"], 1);
+    assert_eq!(summary["losses"]["total"], 0);
     let (code, text) = locked_run("bad", &[7u8; 8192], &["--fail-on-loss"]);
     assert_eq!(code, Some(3), "{text}");
     let (code, text) = locked_run("bad-without-flag", &[7u8; 8192], &[]);

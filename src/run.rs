@@ -633,9 +633,10 @@ fn run_serial(
         None => (None, 0),
     };
     let registry_reads = hive_losses(source, dir)?;
+    let left_out = lock.map_or(0, |l| refused_by_the_lock(l, result.errors.kept()));
     let losses = Losses::of_source(
         source,
-        result.errors.total(),
+        result.errors.total() - left_out,
         at_a_limit(result.errors.by_kind()),
         registry_reads,
         &inventory_summary,
@@ -684,6 +685,16 @@ fn run_serial(
         lock: lock_summary,
     };
     Ok((summary, components))
+}
+
+/// The parser errors that are only the lock refusing a file the plan left out. They stay in the
+/// summary's errors and are no loss: that file was not asked for. Only kept errors can be told
+/// apart, so past the first ones kept a refusal still counts.
+fn refused_by_the_lock(lock: &SourceLock, kept: &[ForensicError]) -> u64 {
+    kept.iter()
+        .filter(|e| e.kind() == ErrorKind::NotFound)
+        .filter(|e| e.path().is_some_and(|p| lock.fs.is_refused(p)))
+        .count() as u64
 }
 
 /// What the locked view refused, for the summary, and as one finding appended to
