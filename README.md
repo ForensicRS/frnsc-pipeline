@@ -101,7 +101,8 @@ cargo run --release -p frnsc-pipeline -- plan run plan.lock.json --input path/to
 
 `plan run` checks everything the lock names against the evidence and the build and refuses,
 writing nothing, on any difference. It then reads only the locked files: opening any other
-file is refused and reported (`summary.json` `lock`, and a `ReadOutsideLock` finding). The run
+file is refused and reported (`summary.json` `lock`, and a `ReadOutsideLock` finding): every
+refusal is counted, and the first 100 refused paths, in path order, are listed. The run
 is serial and its manifest names the plan and the lock.
 
 ## Seals

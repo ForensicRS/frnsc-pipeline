@@ -40,7 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a limit of ours (such as the registry collector's cap) and `losses.damage` everything else.
   `--fail-on-loss` stays strict: it fails on both. In a locked run, a parser error that is only
   the lock refusing a file the plan left out is no loss and is not listed in `errors`, however
-  many there are; the file is counted and listed under `lock.denied`.
+  many there are. `lock.denied_total` counts every refusal, and `lock.denied` lists the first 100
+  refused paths, in path order. The exception is a refusal that ends a parser (it fails to start,
+  or a parser that pushes its records returns it as its result): that one stays in `errors`, as
+  the parser may have left locked files unread, and is no loss only while it is among the first
+  100 errors of the source.
 - A dirty registry hive read without its transaction logs counts as a loss
   (`losses.unreplayed_hives`), as a dirty ESE database or `Amcache.hve` does.
 - Registry hives whose cells a parser could not read get a finding in the source's

@@ -412,7 +412,7 @@ fn parser_counts(
 pub struct LockSummary {
     /// Opens of an existing file the lock does not name, refused as "not found".
     pub denied_total: u64,
-    /// The first of those paths, in path order.
+    /// The first of those paths, in path order: at most `crate::plan::fs::DENIED_SAMPLE` (100).
     pub denied: Vec<String>,
 }
 
@@ -864,8 +864,9 @@ impl ParserOutput for HidingOutput<'_> {
     }
 }
 
-/// The refusals among the kept errors: what `HideRefusals` cannot see, a parser failing to start
-/// on a refused file.
+/// The refusals among the kept errors: what `HideRefusals` lets through, a parser failing to start
+/// on a refused file, or a push parser returning a refusal as its result. Either may have left
+/// locked files unread, so it stays listed. One past the kept errors is counted as a loss.
 fn refused_by_the_lock(lock: &SourceLock, kept: &[ForensicError]) -> u64 {
     kept.iter().filter(|e| is_refusal(&lock.fs, e)).count() as u64
 }
