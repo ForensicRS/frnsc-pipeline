@@ -1098,9 +1098,11 @@ fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> Ex
         return ExitCode::SUCCESS;
     }
     eprintln!(
-        "{} loss(es): {} parser error(s), {} source error(s), {} hive(s) with unreadable cells, \
+        "{} loss(es): {} at a limit, {} damage or left out; {} parser error(s), {} source error(s), {} hive(s) with unreadable cells, \
          {} dirty hive(s) without logs, {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
         losses.total,
+        losses.limits,
+        losses.damage,
         losses.parser_errors,
         losses.source_errors,
         losses.registry_reads,

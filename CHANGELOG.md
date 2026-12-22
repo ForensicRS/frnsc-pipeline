@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `losses` in `summary.json` (per source and for the run), in `manifest.json` and in the MCP
   `run_plan` and `run_summary` answers: how much was skipped, lost or left unread. `run` and
   `plan run` print it, and with `--fail-on-loss` exit with status 3 when it is not zero.
-  `run_summary` also gives `parsers_failed`.
+  `run_summary` also gives `parsers_failed`. `losses.limits` counts the parser errors that are
+  a limit of ours (such as the registry collector's cap) and `losses.damage` everything else.
+  `--fail-on-loss` stays strict: it fails on both.
 - A dirty registry hive read without its transaction logs counts as a loss
   (`losses.unreplayed_hives`), as a dirty ESE database or `Amcache.hve` does.
 - Registry hives whose cells a parser could not read get a finding in the source's

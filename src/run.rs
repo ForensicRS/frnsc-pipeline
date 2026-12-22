@@ -105,7 +105,13 @@ pub struct RunSummary {
 /// and neither is a checksum finding on data that was still read.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Losses {
+    /// `limits` plus `damage`, and the sum of the counts below them.
     pub total: u64,
+    /// Parser errors from a limit of ours, such as the registry collector's key cap: the input
+    /// may be sound, and what is past the limit was not read. A crafted input can trip one too.
+    pub limits: u64,
+    /// Everything else: damaged, missing or unreadable input, and input left out.
+    pub damage: u64,
     /// Every parser error (`errors_total`).
     pub parser_errors: u64,
     /// Parts of a source that could not be opened, such as a hive that does not parse.
@@ -131,6 +137,7 @@ impl Losses {
             + self.inventory_errors
             + self.parsers_without_catalog
             + self.unmounted;
+        self.damage = self.total - self.limits;
         self
     }
 
@@ -140,6 +147,7 @@ impl Losses {
             ..Self::default()
         };
         for one in sources.iter().map(|s| s.losses) {
+            all.limits += one.limits;
             all.parser_errors += one.parser_errors;
             all.source_errors += one.source_errors;
             all.registry_reads += one.registry_reads;
@@ -153,11 +161,13 @@ impl Losses {
     fn of_source(
         source: &EvidenceSource,
         parser_errors: u64,
+        limits: u64,
         registry_reads: u64,
         inventory: &InventorySummary,
         parsers_without_catalog: u64,
     ) -> Self {
         Self {
+            limits,
             parser_errors,
             source_errors: source
                 .findings
@@ -357,6 +367,11 @@ fn inventory(
     let (inventory, summary) =
         build_inventory(&source.vfs, resolver, &dir.join("inventory.jsonl"))?;
     Ok((Arc::new(inventory), summary))
+}
+
+/// The parser errors that are a limit of ours.
+fn at_a_limit(counts: &std::collections::BTreeMap<ErrorKind, u64>) -> u64 {
+    counts.get(&ErrorKind::LimitExceeded).copied().unwrap_or(0)
 }
 
 fn by_kind(
@@ -621,6 +636,7 @@ fn run_serial(
     let losses = Losses::of_source(
         source,
         result.errors.total(),
+        at_a_limit(result.errors.by_kind()),
         registry_reads,
         &inventory_summary,
         without_catalog,
@@ -770,6 +786,7 @@ fn run_parallel(
     let losses = Losses::of_source(
         source,
         result.errors.total(),
+        at_a_limit(result.errors.by_kind()),
         registry_reads,
         &inventory_summary,
         without_catalog,

@@ -122,6 +122,8 @@ fn a_damaged_hive_cell_is_a_loss_and_a_finding() {
         let out = dir.path().join("out");
         let summary = run_over(&c, &out, parallel);
         assert_eq!(summary.losses.registry_reads, 1, "{:?}", summary.losses);
+        assert_eq!(summary.losses.limits, 0, "{:?}", summary.losses);
+        assert_eq!(summary.losses.damage, summary.losses.total);
         let findings =
             std::fs::read_to_string(out.join(&summary.sources[0].dir).join("findings.jsonl"))
                 .unwrap();
@@ -138,6 +140,8 @@ fn capped_run(out: &Path, folder_root: &Path) -> RunSummary {
     let catalog = Catalog::standard().with_max_registry_keys(1);
     let mut ev = evidence::open(&folder(folder_root, &[]), &catalog, None).unwrap();
     let mut reg = TestingRegistry::empty();
+    // Definitions expand user paths too: without the root they would fail for another reason.
+    reg.add_key(r"HKU\S-1-5-18");
     for key in ["a", "b", "c"] {
         reg.add_key(&format!(
             r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run\{key}"
@@ -165,6 +169,10 @@ fn a_registry_cap_is_said_in_the_output_and_recorded_in_the_manifest() {
     let summary = capped_run(&out, dir.path());
     let errors = &summary.sources[0].errors;
     assert!(errors.iter().any(|e| e.contains("limit 1")), "{errors:?}");
+    // A cap of ours is told apart from damage.
+    assert!(summary.losses.limits >= 1, "{:?}", summary.losses);
+    assert_eq!(summary.losses.damage, 0, "{:?}", summary.sources[0].errors);
+    assert_eq!(summary.losses.total, summary.losses.limits);
     assert_eq!(manifest_of(&out)["max_registry_keys"], 1);
 }
 
