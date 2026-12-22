@@ -1,0 +1,199 @@
+//! Deleted registry keys and values: carved only when asked for, and never mixed with live records.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::TempDir;
+use frnsc_pipeline::catalog::Catalog;
+use frnsc_pipeline::evidence;
+use frnsc_pipeline::run::{run, RunOptions, RunSummary};
+
+const CONFIG: &str = "Windows/System32/config";
+
+fn folder(root: &Path, files: &[(String, Vec<u8>)]) -> PathBuf {
+    let c = root.join("C");
+    std::fs::create_dir_all(c.join("Windows")).unwrap();
+    std::fs::write(c.join("Windows/notes.txt"), b"not evidence").unwrap();
+    for (name, bytes) in files {
+        let path = c.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    c
+}
+
+/// A `SYSTEM` hive with one live subkey, and a freed key and value beside it.
+fn hive_with_deleted() -> Vec<u8> {
+    const BIN: usize = 4096;
+    const SLOT: usize = 128;
+    let slot = |i: usize| (32 + SLOT * i) as u32;
+    let key = |name: &str, subkeys: u32, list: u32, parent: u32| {
+        let mut c = vec![0u8; 76];
+        c[0..2].copy_from_slice(b"nk");
+        c[2..4].copy_from_slice(&0x20u16.to_le_bytes());
+        c[4..12].copy_from_slice(&133_800_000_000_000_000u64.to_le_bytes());
+        for at in [32, 40, 44, 48] {
+            c[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        }
+        c[16..20].copy_from_slice(&parent.to_le_bytes());
+        c[20..24].copy_from_slice(&subkeys.to_le_bytes());
+        c[28..32].copy_from_slice(&list.to_le_bytes());
+        c[72..74].copy_from_slice(&(name.len() as u16).to_le_bytes());
+        c.extend_from_slice(name.as_bytes());
+        c
+    };
+    let mut list = b"li".to_vec();
+    list.extend_from_slice(&1u16.to_le_bytes());
+    list.extend_from_slice(&slot(2).to_le_bytes());
+    // A DWORD value named `n`, its data held in the value cell.
+    let mut value = b"vk".to_vec();
+    value.extend_from_slice(&1u16.to_le_bytes());
+    for v in [0x8000_0004u32, 7, 4] {
+        value.extend_from_slice(&v.to_le_bytes());
+    }
+    value.extend_from_slice(&1u16.to_le_bytes());
+    value.extend_from_slice(&0u16.to_le_bytes());
+    value.push(b'n');
+
+    let mut hbin = b"hbin".to_vec();
+    hbin.extend_from_slice(&0u32.to_le_bytes());
+    hbin.extend_from_slice(&(BIN as u32).to_le_bytes());
+    hbin.extend_from_slice(&[0u8; 20]);
+    let allocated = -(SLOT as i32);
+    let freed = SLOT as i32;
+    for (size, cell) in [
+        (allocated, key("ROOT", 1, slot(1), u32::MAX)),
+        (allocated, list),
+        (allocated, key("A", 0, u32::MAX, slot(0))),
+        (freed, key("Gone", 0, u32::MAX, slot(0))),
+        (freed, value),
+    ] {
+        let start = hbin.len();
+        hbin.extend_from_slice(&size.to_le_bytes());
+        hbin.extend_from_slice(&cell);
+        hbin.resize(start + SLOT, 0);
+    }
+    let free = BIN - hbin.len();
+    hbin.extend_from_slice(&(free as i32).to_le_bytes());
+    hbin.resize(BIN, 0);
+
+    let mut raw = vec![0u8; 4096];
+    raw[0..4].copy_from_slice(b"regf");
+    raw[36..40].copy_from_slice(&slot(0).to_le_bytes());
+    raw[40..44].copy_from_slice(&(BIN as u32).to_le_bytes());
+    raw.extend_from_slice(&hbin);
+    raw
+}
+
+fn run_with(catalog: Catalog, input: &Path, out: &Path, parallel: bool) -> RunSummary {
+    let ev = evidence::open(input, &catalog, None).unwrap();
+    let opts = RunOptions {
+        out_dir: out.to_path_buf(),
+        work_dir: None,
+        host: "TEST-HOST".into(),
+        parallel,
+        workers: Some(2),
+    };
+    run(&ev, &catalog, &opts).unwrap()
+}
+
+fn manifest_of(out: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(out.join("manifest.json")).unwrap()).unwrap()
+}
+
+fn evidence_folder(root: &Path) -> PathBuf {
+    folder(root, &[(format!("{CONFIG}/SYSTEM"), hive_with_deleted())])
+}
+
+#[test]
+fn deleted_keys_and_values_go_to_their_own_file_with_their_hive() {
+    for parallel in [false, true] {
+        let dir = TempDir::new(if parallel {
+            "recover-par"
+        } else {
+            "recover-ser"
+        });
+        let c = evidence_folder(dir.path());
+        let out = dir.path().join("out");
+        let summary = run_with(
+            Catalog::standard().with_deleted_recovery(),
+            &c,
+            &out,
+            parallel,
+        );
+        assert_eq!(summary.sources[0].recovered, Some(2));
+        let text =
+            std::fs::read_to_string(out.join(&summary.sources[0].dir).join("recovered.jsonl"))
+                .unwrap();
+        let lines: Vec<serde_json::Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert_eq!(lines[0]["kind"], "key");
+        assert_eq!(lines[0]["hive"], "SYSTEM");
+        assert_eq!(lines[0]["name"], "Gone");
+        assert_eq!(lines[0]["parent"], "ROOT");
+        assert_eq!(lines[0]["recovery"], "deleted_metadata");
+        assert!(lines[0]["cell"].as_u64().is_some());
+        assert_eq!(lines[1]["kind"], "value");
+        assert_eq!(lines[1]["hive"], "SYSTEM");
+        assert_eq!(lines[1]["name"], "n");
+        assert_eq!(lines[1]["data"], 7);
+        assert_eq!(manifest_of(&out)["recover_deleted"], true);
+        assert!(manifest_of(&out)["outputs"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|k| k.ends_with("recovered.jsonl")));
+    }
+}
+
+#[test]
+fn nothing_is_carved_unless_asked() {
+    let dir = TempDir::new("recover-off");
+    let c = evidence_folder(dir.path());
+    let out = dir.path().join("out");
+    let summary = run_with(Catalog::standard(), &c, &out, false);
+    assert_eq!(summary.sources[0].recovered, None);
+    assert!(!out
+        .join(&summary.sources[0].dir)
+        .join("recovered.jsonl")
+        .exists());
+    assert!(manifest_of(&out).get("recover_deleted").is_none());
+    let timeline = |out: &Path| {
+        std::fs::read(out.join(&summary.sources[0].dir).join("timeline.jsonl")).unwrap()
+    };
+    let with = dir.path().join("with");
+    run_with(
+        Catalog::standard().with_deleted_recovery(),
+        &c,
+        &with,
+        false,
+    );
+    assert_eq!(
+        timeline(&out),
+        timeline(&with),
+        "recovered items must not enter the timeline"
+    );
+}
+
+#[test]
+fn the_flag_reaches_the_run() {
+    let dir = TempDir::new("recover-cli");
+    let c = evidence_folder(dir.path());
+    let out = dir.path().join("out");
+    let done = Command::new(env!("CARGO_BIN_EXE_frnsc-pipeline"))
+        .args(["run", "--host", "TEST-HOST", "--recover-deleted", "--input"])
+        .arg(&c)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&done.stdout).into_owned();
+    assert!(done.status.success(), "{text}");
+    assert!(text.contains("2 deleted"), "{text}");
+    assert_eq!(manifest_of(&out)["recover_deleted"], true);
+}

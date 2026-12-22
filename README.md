@@ -51,6 +51,10 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   broken run. A parser that skips something without reporting it is not counted.
   The registry collector takes at most 10,000 keys of one definition; `run --max-registry-keys`
   raises that, at the cost of memory and output size.
+- **Deleted registry entries, when asked.** `run --recover-deleted` carves deleted keys and values
+  from every hive into `<source>/recovered.jsonl`, each with its hive and cell offset. They are
+  leads, not current state, so they never enter `timeline.jsonl`. A deleted value does not say
+  which key it was in.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

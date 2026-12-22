@@ -61,6 +61,10 @@ enum Command {
         /// it the definition is cut, which counts as a loss. Recorded in the manifest.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         max_registry_keys: Option<u32>,
+        /// Also carve deleted registry keys and values from unallocated cells, into
+        /// recovered.jsonl beside (never inside) the timeline. Recorded in the manifest.
+        #[arg(long)]
+        recover_deleted: bool,
     },
     /// List every crate the pipeline uses: parsers, formats, backends and gaps.
     Catalog {
@@ -474,10 +478,16 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             work_dir,
             fail_on_loss,
             max_registry_keys,
+            recover_deleted,
         } => {
             let catalog = match max_registry_keys {
                 Some(max) => catalog.with_max_registry_keys(max as usize),
                 None => catalog,
+            };
+            let catalog = if recover_deleted {
+                catalog.with_deleted_recovery()
+            } else {
+                catalog
             };
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) {
@@ -518,6 +528,9 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                     s.parsers_skipped.len(),
                     out.join(&s.dir).display()
                 );
+                if let Some(recovered) = s.recovered {
+                    println!("  {recovered} deleted key(s) and value(s) in recovered.jsonl");
+                }
                 print_parser_gaps(s);
             }
             Ok(report_losses(&summary.losses, fail_on_loss))

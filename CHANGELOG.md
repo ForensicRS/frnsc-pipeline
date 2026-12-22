@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `run --recover-deleted` carves deleted registry keys and values from every hive into
+  `<source>/recovered.jsonl`, one line each with its hive and cell offset. They never enter
+  `timeline.jsonl`. The manifest records it (`recover_deleted`), and `summary.json` counts the
+  lines per source (`recovered`). A hive that cannot be scanned is a finding and a loss. Locked
+  runs do not recover.
 - `run --max-registry-keys <N>` sets how many keys of one definition the registry collector takes
   (10,000 by default, unchanged). A definition that is cut says so in the source's errors, and a
   cap other than the default is recorded in the manifest (`max_registry_keys`). Locked runs keep

@@ -212,6 +212,121 @@ fn hive_losses(source: &EvidenceSource, dir: &Path) -> ForensicResult<u64> {
     Ok(losses.len() as u64)
 }
 
+/// One line of `recovered.jsonl`: a deleted key or value, never a live one.
+#[derive(Serialize)]
+struct RecoveredLine<'a> {
+    kind: &'static str,
+    hive: &'a str,
+    /// Offset of the cell it was carved from, in the hive's bins.
+    cell: Option<u32>,
+    recovery: &'static str,
+    name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_write: Option<ForensicTimestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_type: Option<u32>,
+    /// Absent when the value's data can no longer be traced to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<serde_json::Value>,
+}
+
+/// A value's type code and data: numbers and strings as such, anything else as hex.
+fn recovered_data(value: &RegValue) -> (u32, serde_json::Value) {
+    use serde_json::Value;
+    let hex = |b: &[u8]| Value::String(b.iter().map(|b| format!("{b:02x}")).collect());
+    match value {
+        RegValue::None => (0, Value::Null),
+        RegValue::SZ(s) => (1, Value::String(s.as_str().to_string())),
+        RegValue::ExpandSZ(s) => (2, Value::String(s.as_str().to_string())),
+        RegValue::Binary(b) => (3, hex(b)),
+        RegValue::DWord(n) => (4, Value::from(*n)),
+        RegValue::DWordBigEndian(n) => (5, Value::from(*n)),
+        RegValue::MultiSZ(s) => (
+            7,
+            Value::from(s.iter().map(|s| s.as_str().to_string()).collect::<Vec<_>>()),
+        ),
+        RegValue::QWord(n) => (11, Value::from(*n)),
+        RegValue::Unknown { ty, data } => (*ty, hex(data)),
+        other => (u32::MAX, Value::String(format!("{other:?}"))),
+    }
+}
+
+fn cell_of(locus: Locus) -> Option<u32> {
+    match locus {
+        Locus::Hive { cell, .. } => Some(cell),
+        _ => None,
+    }
+}
+
+/// Carves every hive of `source` into `<dir>/recovered.jsonl`, one hive at a time. Returns the
+/// number of items, and the number of hives that could not be scanned (each also a finding).
+fn recover_deleted(source: &EvidenceSource, dir: &Path) -> ForensicResult<(u64, u64)> {
+    let mut out = BufWriter::new(File::create(dir.join("recovered.jsonl"))?);
+    let mut failures = Vec::new();
+    let mut count = 0;
+    let mut written = Ok(());
+    if let Some(hives) = source.hives.as_ref() {
+        hives.for_each_deleted(|hive, found| {
+            let found = match found {
+                Ok(found) => found,
+                Err(e) => {
+                    failures.push(Finding::from_error(
+                        format!("recovering deleted items of hive {hive}"),
+                        &e,
+                    ));
+                    return;
+                }
+            };
+            let keys = found.keys.iter().map(|k| RecoveredLine {
+                kind: "key",
+                hive,
+                cell: cell_of(k.locus()),
+                recovery: "deleted_metadata",
+                name: k.value().name.as_str(),
+                parent: k.value().parent_hint.as_deref(),
+                last_write: k.value().last_write,
+                data_type: None,
+                data: None,
+            });
+            let values = found.values.iter().map(|v| {
+                let decoded = v.value().value.as_ref().map(recovered_data);
+                RecoveredLine {
+                    kind: "value",
+                    hive,
+                    cell: cell_of(v.locus()),
+                    recovery: "deleted_metadata",
+                    name: v.value().name.as_str(),
+                    parent: None,
+                    last_write: None,
+                    data_type: decoded.as_ref().map(|d| d.0),
+                    data: decoded.map(|d| d.1),
+                }
+            });
+            for line in keys.chain(values) {
+                if written.is_ok() {
+                    written = serde_json::to_writer(&mut out, &line)
+                        .map_err(|e| ForensicError::other("recovery", e.to_string()))
+                        .and_then(|()| Ok(out.write_all(b"\n")?));
+                    count += 1;
+                }
+            }
+        });
+    }
+    written?;
+    out.flush()?;
+    if !failures.is_empty() {
+        let mut findings = OpenOptions::new()
+            .append(true)
+            .open(dir.join("findings.jsonl"))?;
+        for finding in &failures {
+            write_finding(&mut findings, finding)?;
+        }
+    }
+    Ok((count, failures.len() as u64))
+}
+
 #[derive(Debug, Serialize)]
 pub struct SourceSummary {
     pub label: String,
@@ -245,6 +360,9 @@ pub struct SourceSummary {
     /// What the source's inventory listed.
     pub inventory: InventorySummary,
     pub losses: Losses,
+    /// Deleted keys and values written to `recovered.jsonl`, when the run was asked for them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovered: Option<u64>,
     /// For a locked run: what its view of the source refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<LockSummary>,
@@ -632,7 +750,11 @@ fn run_serial(
         Some(l) => denied_summary(l, dir)?,
         None => (None, 0),
     };
-    let registry_reads = hive_losses(source, dir)?;
+    let (recovered, unrecovered) = match catalog.recover_deleted() {
+        true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
+        false => (None, 0),
+    };
+    let registry_reads = hive_losses(source, dir)? + unrecovered;
     let left_out = lock.map_or(0, |l| refused_by_the_lock(l, result.errors.kept()));
     let losses = Losses::of_source(
         source,
@@ -662,6 +784,7 @@ fn run_serial(
         .collect();
     let (parsers, parsers_empty) = parser_counts(&result.parsers_run, &result.parser_stats);
     let summary = SourceSummary {
+        recovered,
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),
@@ -793,7 +916,11 @@ fn run_parallel(
     let result = pipeline.run()?;
     // The sinks own the output files: release them before appending to the findings.
     drop(pipeline);
-    let registry_reads = hive_losses(source, dir)?;
+    let (recovered, unrecovered) = match catalog.recover_deleted() {
+        true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
+        false => (None, 0),
+    };
+    let registry_reads = hive_losses(source, dir)? + unrecovered;
     let losses = Losses::of_source(
         source,
         result.errors.total(),
@@ -803,6 +930,7 @@ fn run_parallel(
         without_catalog,
     );
     let summary = SourceSummary {
+        recovered,
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),

@@ -58,6 +58,9 @@ pub struct RunManifest {
     /// The registry collector's cap, when a run changed it: it shapes the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_registry_keys: Option<usize>,
+    /// Set when the run carved deleted keys and values into `recovered.jsonl`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recover_deleted: bool,
     /// What the run skipped, lost or left unread (see [`Losses`]).
     pub losses: Losses,
     /// Every file written under the output directory, by relative path: `sha256:<hex>`.
@@ -105,6 +108,7 @@ impl RunManifest {
             backends,
             losses: Losses::default(),
             max_registry_keys: catalog.max_registry_keys(),
+            recover_deleted: catalog.recover_deleted(),
             outputs: hash_outputs(out_dir)?,
         })
     }

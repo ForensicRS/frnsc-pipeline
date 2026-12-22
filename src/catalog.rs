@@ -86,6 +86,7 @@ impl CatalogEntry {
 pub struct Catalog {
     entries: Vec<CatalogEntry>,
     max_registry_keys: Option<usize>,
+    recover_deleted: bool,
 }
 
 impl Catalog {
@@ -184,6 +185,7 @@ impl Catalog {
         Self {
             entries,
             max_registry_keys: None,
+            recover_deleted: false,
         }
     }
 
@@ -192,6 +194,7 @@ impl Catalog {
         Self {
             entries,
             max_registry_keys: None,
+            recover_deleted: false,
         }
     }
 
@@ -224,6 +227,18 @@ impl Catalog {
             }
         }
         self.max_registry_keys = Some(max);
+        self
+    }
+
+    /// Whether the run also carves deleted registry keys and values.
+    pub fn recover_deleted(&self) -> bool {
+        self.recover_deleted
+    }
+
+    /// Carves deleted registry keys and values into `recovered.jsonl`, apart from the timeline.
+    /// For `run`: a lock does not carry it, so locked runs do not recover.
+    pub fn with_deleted_recovery(mut self) -> Self {
+        self.recover_deleted = true;
         self
     }
 
