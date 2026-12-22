@@ -119,6 +119,10 @@ fn rows_are_sorted_by_definition_name() {
 /// 736 -> 737 definitions (82 + 1 + 654 = 737). Then frnsc-winevt's `windows.evtx` declares
 /// the catch-all `WindowsEventLogs`, so every log is read, not six: 82 -> 83 parser, 654 -> 653
 /// unmapped (83 + 1 + 653 = 737).
+///
+/// 2026-12-22: frnsc-artifacts maps `NTFSLogFile` to `WindowsArtifacts::LogFile` and no parser reads
+/// it yet, so it is a gap rather than unmapped: 1 -> 2 gap, 653 -> 652 unmapped (83 + 2 + 652 = 737).
+/// The two gaps are scheduled tasks and `$LogFile`.
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
@@ -129,10 +133,10 @@ fn the_counts_are_pinned() {
         "{}",
         report.summary()
     );
-    assert_eq!(counts.get(&Status::Gap), Some(&1), "{}", report.summary());
+    assert_eq!(counts.get(&Status::Gap), Some(&2), "{}", report.summary());
     assert_eq!(
         counts.get(&Status::Unmapped),
-        Some(&653),
+        Some(&652),
         "{}",
         report.summary()
     );
@@ -389,7 +393,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("737 definitions: 83 parser, 1 gap, 653 unmapped"),
+        table.contains("737 definitions: 83 parser, 2 gap, 652 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );
