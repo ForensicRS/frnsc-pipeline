@@ -234,6 +234,14 @@ cargo test -p frnsc-pipeline
   Startup are read. Links in the Start Menu, on the Desktop or planted elsewhere need an ordinary
   run; `lock.not_offered` counts them. On a flat collection a lock names no `.lnk`, and Jump Lists
   are found by file name only when none is at its normal location.
+- **Locked files left unread in locked runs:** when the plan's definitions have no file at their
+  normal locations, the lock takes every file with their names. If one of those is at the normal
+  location of another definition of the same parser, the parser finds that one by location, does
+  not search by name, and never opens the others, with no error, loss or refusal. For example, a
+  `windows.browser_history` plan that selects only the Chromium definition, over `exports/History`
+  and a Brave `History` in its place, locks both and reads only Brave's. An ordinary
+  run does the same. To notice it, compare the lock's inputs with the sources in
+  `provenance.json`.
 - **Gaps:** crates that parse an artifact but have no parser factory yet are listed as gaps in
   `summary.json` for each run (`cargo run -p frnsc-pipeline -- catalog` shows the current list).
   Prefetch, SRUM and event logs are no longer gaps: they run as `windows.prefetch`,

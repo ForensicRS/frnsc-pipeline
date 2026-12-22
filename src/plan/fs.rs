@@ -127,9 +127,11 @@ impl LockedFs {
 
     /// The entries of `all`, the source's inventory, that a locked run offers its parsers: the
     /// locked files, and `directories` (those a selector matched where it expects a file, which
-    /// the lock names but does not hash). Locating a parser's files among them finds what the
-    /// lock names, so a parser never tries a file only to be refused. What is left out is
-    /// counted. Kept in memory: like the locked paths, it grows with the lock, not the evidence.
+    /// the lock names but does not hash). A parser that locates its files among them never tries
+    /// one only to be refused. They are the union of every task's files (and the registry
+    /// backend's), not one task's: a parser can be offered, and read, a file that only another
+    /// task locked. What is left out is counted. Kept in memory: like the locked paths, it grows
+    /// with the lock, not the evidence.
     pub fn offer(
         &self,
         all: &dyn Inventory,

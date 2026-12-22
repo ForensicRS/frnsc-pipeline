@@ -60,8 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A locked run reads a file the lock found by its name alone even when a file of another
-  definition of the same parser, not in the plan, is at its normal location. Before, the parser
-  saw that one, did not search by name, and left the locked file unread without a word.
+  definition of the same parser, not in the plan, is at its normal location, as long as the two
+  definitions share no file name (the Security and System logs). Before, the parser saw that one,
+  did not search by name, and left the locked file unread without a word. Definitions that share a
+  name are still affected: see the README's limitations.
 - The console line of `run` and `plan run` counts every error, not the first 100 that are kept
   in full.
 
