@@ -54,6 +54,9 @@ pub struct RunManifest {
     /// Trait backends the evidence layer builds sources from (e.g. the hive `Registry`). They
     /// shape output but have no versioned identity of their own yet; the crate names them.
     pub backends: Vec<BackendRef>,
+    /// The registry collector's cap, when a run changed it: it shapes the output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_registry_keys: Option<usize>,
     /// What the run skipped, lost or left unread (see [`Losses`]).
     pub losses: Losses,
     /// Every file written under the output directory, by relative path: `sha256:<hex>`.
@@ -100,6 +103,7 @@ impl RunManifest {
             components,
             backends,
             losses: Losses::default(),
+            max_registry_keys: catalog.max_registry_keys(),
             outputs: hash_outputs(out_dir)?,
         })
     }

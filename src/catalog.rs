@@ -11,6 +11,7 @@
 //!   Gaps are reported, never papered over with an adapter here: the factory belongs in the
 //!   crate itself.
 
+use forensic_rs::pipeline::registry_collector::{self, RegistryCollector};
 use std::sync::Arc;
 
 use forensic_rs::prelude::*;
@@ -84,6 +85,7 @@ impl CatalogEntry {
 /// The set of crates the pipeline is built from.
 pub struct Catalog {
     entries: Vec<CatalogEntry>,
+    max_registry_keys: Option<usize>,
 }
 
 impl Catalog {
@@ -179,12 +181,18 @@ impl Catalog {
                 },
             },
         ];
-        Self { entries }
+        Self {
+            entries,
+            max_registry_keys: None,
+        }
     }
 
     /// Builds a catalog from explicit entries (tests and custom pipelines).
     pub fn from_entries(entries: Vec<CatalogEntry>) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            max_registry_keys: None,
+        }
     }
 
     pub fn entries(&self) -> &[CatalogEntry] {
@@ -197,6 +205,26 @@ impl Catalog {
             Component::Parser(p) => Some((e.crate_name, p)),
             _ => None,
         })
+    }
+
+    /// The registry collector's cap, when it is not its default: it changes the output, so the
+    /// manifest names it.
+    pub fn max_registry_keys(&self) -> Option<usize> {
+        self.max_registry_keys
+    }
+
+    /// Lets the registry collector take up to `max` keys of each definition. For `run`: a lock
+    /// does not carry it, so locked runs keep the default.
+    pub fn with_max_registry_keys(mut self, max: usize) -> Self {
+        for entry in &mut self.entries {
+            if matches!(&entry.component, Component::Parser(p) if p.descriptor().id == registry_collector::PARSER_ID)
+            {
+                entry.component =
+                    Component::Parser(Arc::new(RegistryCollector::new().with_max_keys(max)));
+            }
+        }
+        self.max_registry_keys = Some(max);
+        self
     }
 
     /// Every format factory, optionally only those that yield `kind`.

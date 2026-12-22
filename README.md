@@ -46,6 +46,8 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   with status 3 when the total is not zero; the output is written either way. A real triage often
   has losses (a collector cap, a dirty `Amcache.hve`), so read them before treating 3 as a
   broken run. A parser that skips something without reporting it is not counted.
+  The registry collector takes at most 10,000 keys of one definition; `run --max-registry-keys`
+  raises that, at the cost of memory and output size.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

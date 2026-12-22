@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `run --max-registry-keys <N>` sets how many keys of one definition the registry collector takes
+  (10,000 by default, unchanged). A definition that is cut says so in the source's errors, and a
+  cap other than the default is recorded in the manifest (`max_registry_keys`). Locked runs keep
+  the default.
 - `losses` in `summary.json` (per source and for the run), in `manifest.json` and in the MCP
   `run_plan` and `run_summary` answers: how much was skipped, lost or left unread. `run` and
   `plan run` print it, and with `--fail-on-loss` exit with status 3 when it is not zero.

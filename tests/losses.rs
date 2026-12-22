@@ -132,6 +132,58 @@ fn a_damaged_hive_cell_is_a_loss_and_a_finding() {
     }
 }
 
+/// A clean folder whose registry holds more `Run` subkeys than a cap of one allows.
+fn capped_run(out: &Path, folder_root: &Path) -> RunSummary {
+    use forensic_rs::utils::testing::TestingRegistry;
+    let catalog = Catalog::standard().with_max_registry_keys(1);
+    let mut ev = evidence::open(&folder(folder_root, &[]), &catalog, None).unwrap();
+    let mut reg = TestingRegistry::empty();
+    for key in ["a", "b", "c"] {
+        reg.add_key(&format!(
+            r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run\{key}"
+        ));
+    }
+    ev.sources[0].registry = Some(std::sync::Arc::new(reg));
+    let opts = RunOptions {
+        out_dir: out.to_path_buf(),
+        work_dir: None,
+        host: "TEST-HOST".into(),
+        parallel: false,
+        workers: None,
+    };
+    run(&ev, &catalog, &opts).unwrap()
+}
+
+fn manifest_of(out: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(out.join("manifest.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn a_registry_cap_is_said_in_the_output_and_recorded_in_the_manifest() {
+    let dir = TempDir::new("loss-cap");
+    let out = dir.path().join("out");
+    let summary = capped_run(&out, dir.path());
+    let errors = &summary.sources[0].errors;
+    assert!(errors.iter().any(|e| e.contains("limit 1")), "{errors:?}");
+    assert_eq!(manifest_of(&out)["max_registry_keys"], 1);
+}
+
+#[test]
+fn the_cap_flag_is_recorded_and_the_default_is_not() {
+    let dir = TempDir::new("loss-cap-cli");
+    let clean = folder(&dir.path().join("in"), &[]);
+    let (code, text) = cli(
+        &clean,
+        &dir.path().join("o1"),
+        &["--max-registry-keys", "5"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(manifest_of(&dir.path().join("o1"))["max_registry_keys"], 5);
+    let (code, text) = cli(&clean, &dir.path().join("o2"), &[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(manifest_of(&dir.path().join("o2"))["max_registry_keys"].is_null());
+}
+
 fn cli(input: &Path, out: &Path, flags: &[&str]) -> (Option<i32>, String) {
     let done = Command::new(env!("CARGO_BIN_EXE_frnsc-pipeline"))
         .args(["run", "--input"])

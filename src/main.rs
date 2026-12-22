@@ -57,6 +57,10 @@ enum Command {
         /// summary.json and manifest.json). The output is written either way.
         #[arg(long)]
         fail_on_loss: bool,
+        /// How many keys of one definition the registry collector takes (default 10000). Past
+        /// it the definition is cut, which counts as a loss. Recorded in the manifest.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        max_registry_keys: Option<u32>,
     },
     /// List every crate the pipeline uses: parsers, formats, backends and gaps.
     Catalog {
@@ -469,7 +473,12 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             workers,
             work_dir,
             fail_on_loss,
+            max_registry_keys,
         } => {
+            let catalog = match max_registry_keys {
+                Some(max) => catalog.with_max_registry_keys(max as usize),
+                None => catalog,
+            };
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) {
                 eprintln!(
