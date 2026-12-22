@@ -174,6 +174,8 @@ fn a_registry_cap_is_said_in_the_output_and_recorded_in_the_manifest() {
     assert_eq!(summary.losses.damage, 0, "{:?}", summary.sources[0].errors);
     assert_eq!(summary.losses.total, summary.losses.limits);
     assert_eq!(manifest_of(&out)["max_registry_keys"], 1);
+    // Manifests gained fields, so they no longer compare equal with older ones.
+    assert_eq!(manifest_of(&out)["manifest_version"], 2);
 }
 
 #[test]

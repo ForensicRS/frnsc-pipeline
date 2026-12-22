@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `manifest_version` is 2. The manifest carries `losses` (and
+  `max_registry_keys` when set), so a manifest from an older build never compares equal.
+- **Breaking for library users:** `evidence::registry_from` returns the concrete
+  `HiveRegistryReader` (`Option<Arc<HiveRegistryReader>>`), not `Option<Arc<dyn Registry>>`, and
+  `EvidenceSource` has a new public field, `hives`, that code building one must set.
+
 ### Added
 
 - `run --max-registry-keys <N>` sets how many keys of one definition the registry collector takes

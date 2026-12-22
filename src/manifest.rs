@@ -23,8 +23,9 @@ use crate::run::Losses;
 /// The manifest's own file name inside the output directory.
 pub const MANIFEST_FILE: &str = "manifest.json";
 
-/// Bumped whenever a field changes meaning, so a verifier can tell two formats apart.
-pub const MANIFEST_VERSION: u32 = 1;
+/// Bumped whenever a field changes meaning or a manifest of the same run changes its bytes, so a
+/// verifier can tell two formats apart. 2: `losses` and `max_registry_keys`.
+pub const MANIFEST_VERSION: u32 = 2;
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RunManifest {
