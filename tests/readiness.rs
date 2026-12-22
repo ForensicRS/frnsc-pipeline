@@ -38,6 +38,9 @@ fn parsers_with_fixtures_are_pipeline_ready() {
         "windows.ntfs.sds",
         "windows.registry.feature_usage",
         "windows.prefetch",
+        // frnsc-shell
+        "windows.lnk",
+        "windows.jumplists",
         // FOR-5: `frnsc_winevt::EvtxParserFactory` and `frnsc_esedb::srum::SrumParserFactory`
         // declare every definition they resolve, so `requirements` is Pass here, not Skip like
         // the rest of this list — a future factory that stops covering a declared definition
@@ -211,6 +214,19 @@ fn every_standard_corpus_carries_the_artifact_catalog() {
             "{}: the catalog is not the ForensicArtifacts one",
             corpus.name
         );
+    }
+}
+
+#[test]
+fn the_shell_openers_are_registered() {
+    let catalog = Catalog::standard();
+    let names: Vec<String> = catalog.entries().iter().map(|e| e.name()).collect();
+    for format in [
+        "frnsc-shell-lnk",
+        "frnsc-jumplist-automatic-destinations",
+        "frnsc-shell-custom-destinations",
+    ] {
+        assert!(names.iter().any(|n| n == format), "{format}: {names:?}");
     }
 }
 

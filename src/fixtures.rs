@@ -60,6 +60,9 @@ const ARTIFACT_PATHS: &[&str] = &[
     "Windows/Prefetch/CMD.EXE-12345678.pf",
     "Windows/System32/winevt/Logs/Security.evtx",
     "Windows/System32/sru/SRUDB.dat",
+    "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/notes.lnk",
+    "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/AutomaticDestinations/5f7b5f1e01b83767.automaticDestinations-ms",
+    "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/CustomDestinations/5f7b5f1e01b83767.customDestinations-ms",
 ];
 
 /// File signatures, so a parser gets past its magic check and into the body.
@@ -122,6 +125,15 @@ pub fn standard(catalog: &Catalog) -> Vec<Corpus> {
         sources: TriageSources::builder()
             .vfs(Arc::new(winevt_srum_vfs()))
             .acquisition(Acquisition::ImageRead)
+            .catalog(frnsc_artifacts::catalog())
+            .build(),
+    });
+    out.push(Corpus {
+        name: "valid-shell".into(),
+        kind: CorpusKind::Valid,
+        sources: TriageSources::builder()
+            .vfs(Arc::new(shell_vfs()))
+            .acquisition(Acquisition::RemoteCollection)
             .catalog(frnsc_artifacts::catalog())
             .build(),
     });
@@ -233,6 +245,62 @@ fn winevt_srum_vfs() -> InMemoryVirtualFileSystem {
             frnsc_esedb::fixtures::srum::srum_database()
                 .expect("the synthetic SRUM database fixture is well-formed by construction"),
         )
+}
+
+/// Two shortcuts and a custom destinations Jump List with two tasks, in a user's Recent folder:
+/// two records each for `windows.lnk` and `windows.jumplists`, so their `cancellation` check runs.
+fn shell_vfs() -> InMemoryVirtualFileSystem {
+    const RECENT: &str = "Users/alice/AppData/Roaming/Microsoft/Windows/Recent";
+    let (notes, tool) = (shell_link("notes.txt"), shell_link("mimi.exe"));
+    InMemoryVirtualFileSystem::new()
+        .with_file(format!("{RECENT}/notes.lnk"), notes.clone())
+        .with_file(format!("{RECENT}/mimi.lnk"), tool.clone())
+        .with_file(
+            format!("{RECENT}/CustomDestinations/5f7b5f1e01b83767.customDestinations-ms"),
+            custom_destinations(&[notes, tool]),
+        )
+}
+
+/// The class GUID of a shell link, as stored.
+const LINK_CLSID: [u8; 16] = [
+    0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+];
+
+/// A minimal [MS-SHLLINK] file: the header with its three times, a relative path and the
+/// terminal block.
+fn shell_link(relative_path: &str) -> Vec<u8> {
+    const HAS_RELATIVE_PATH: u32 = 0x08;
+    const IS_UNICODE: u32 = 0x80;
+    let mut b = vec![0u8; 0x4C];
+    b[0..4].copy_from_slice(&0x4Cu32.to_le_bytes());
+    b[4..20].copy_from_slice(&LINK_CLSID);
+    b[20..24].copy_from_slice(&(HAS_RELATIVE_PATH | IS_UNICODE).to_le_bytes());
+    // Creation, access and write times of the target.
+    for at in [28, 36, 44] {
+        b[at..at + 8].copy_from_slice(&T.to_le_bytes());
+    }
+    let units: Vec<u16> = relative_path.encode_utf16().collect();
+    b.extend((units.len() as u16).to_le_bytes());
+    b.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+    b.extend(0u32.to_le_bytes());
+    b
+}
+
+/// A `*.customDestinations-ms` file with one tasks category holding `links`.
+fn custom_destinations(links: &[Vec<u8>]) -> Vec<u8> {
+    const VERSION: u32 = 2;
+    const TASKS: u32 = 2;
+    const FOOTER: u32 = 0xBABF_FBAB;
+    // Header (version, category count, zero), then the category type and its entry count.
+    let mut b = [VERSION, 1, 0, TASKS, links.len() as u32]
+        .map(u32::to_le_bytes)
+        .concat();
+    for link in links {
+        b.extend(LINK_CLSID);
+        b.extend(link);
+    }
+    b.extend(FOOTER.to_le_bytes());
+    b
 }
 
 /// A minimal Windows XP (v17) prefetch file: header, executable name and hash, one run time and

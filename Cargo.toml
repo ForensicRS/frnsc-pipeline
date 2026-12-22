@@ -17,6 +17,8 @@ forensic-rs = "0.14"
 frnsc-amcache = "0.14"
 frnsc-sqlite = "0.1"
 frnsc-winreg-activity = "0.14"
+# Shortcuts and Jump Lists: parsers and format factories.
+frnsc-shell = "0.1"
 # Format factories and backends.
 frnsc-hive = "0.14"
 frnsc-esedb = "0.3"

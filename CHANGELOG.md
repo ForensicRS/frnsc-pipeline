@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Shortcuts and Jump Lists (the new frnsc-shell crate): `windows.lnk` and `windows.jumplists` are
+  in the standard catalog, so `run` and `bench` include them, and the resolver can open one
+  `.lnk`, automatic destinations or custom destinations file. The two parsers declare no
+  ForensicArtifacts definition yet, so they cannot be planned: `plan init`, locked runs and MCP
+  plans leave them out.
 - `run --recover-deleted` carves deleted registry keys and values from every hive into
   `<source>/recovered.jsonl`, one line each with its hive and cell offset. They never enter
   `timeline.jsonl`. The manifest records it (`recover_deleted`), and `summary.json` counts the

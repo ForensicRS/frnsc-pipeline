@@ -123,6 +123,8 @@ impl Catalog {
                 frnsc_winreg_activity::WordWheelQueryParserFactory::new(),
             ),
             CatalogEntry::parser("frnsc-winreg-activity", frnsc_winreg_activity::ShellBagsParserFactory::new()),
+            CatalogEntry::parser("frnsc-shell", frnsc_shell::LnkParserFactory::new()),
+            CatalogEntry::parser("frnsc-shell", frnsc_shell::JumpListParserFactory::new()),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::parser::BrowserHistoryParserFactory::new()),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::firefox::FirefoxHistoryParserFactory::new()),
             CatalogEntry::parser(
@@ -156,6 +158,10 @@ impl Catalog {
             CatalogEntry::format("frnsc-sqlite", frnsc_sqlite::sqlite::factory::SqliteFormatFactory),
             CatalogEntry::format("frnsc-esedb", frnsc_esedb::EseFormatFactory),
             CatalogEntry::format("frnsc-winevt", frnsc_winevt::EvtxFormatFactory),
+            // Single files that yield a structured object.
+            CatalogEntry::format("frnsc-shell", frnsc_shell::LnkFormatFactory),
+            CatalogEntry::format("frnsc-shell", frnsc_shell::AutomaticDestinationsFormatFactory),
+            CatalogEntry::format("frnsc-shell", frnsc_shell::CustomDestinationsFormatFactory),
             // Backends.
             CatalogEntry {
                 crate_name: "frnsc-hive",
