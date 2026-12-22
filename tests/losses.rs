@@ -194,6 +194,66 @@ fn the_cap_flag_is_recorded_and_the_default_is_not() {
     assert!(manifest_of(&dir.path().join("o2"))["max_registry_keys"].is_null());
 }
 
+/// The binary with `args`: its exit status and everything it printed.
+fn binary(args: &[&std::ffi::OsStr]) -> (Option<i32>, String) {
+    let done = Command::new(env!("CARGO_BIN_EXE_frnsc-pipeline"))
+        .args(args)
+        .output()
+        .unwrap();
+    let text =
+        String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
+    (done.status.code(), text)
+}
+
+#[test]
+fn plan_run_takes_fail_on_loss_too() {
+    let dir = TempDir::new("loss-plan");
+    let plan = dir.path().join("plan.json");
+    std::fs::write(
+        &plan,
+        serde_json::to_string(&common::security_plan()).unwrap(),
+    )
+    .unwrap();
+    let locked_run = |name: &str, security: &[u8], flags: &[&str]| {
+        let root = dir.path().join(name);
+        let input = common::collection(&root, security);
+        // The plan takes only the Security log. A System log left in place would be refused by
+        // the lock and counted, so an exit of 3 would not be about the damaged log.
+        std::fs::remove_file(input.join(common::LOGS).join("System.evtx")).unwrap();
+        let (lock, out) = (root.join("lock.json"), root.join("out"));
+        let (code, text) = binary(&[
+            "plan".as_ref(),
+            "lock".as_ref(),
+            plan.as_os_str(),
+            "--input".as_ref(),
+            input.as_os_str(),
+            "--out".as_ref(),
+            lock.as_os_str(),
+            "--host".as_ref(),
+            "TEST-HOST".as_ref(),
+        ]);
+        assert_eq!(code, Some(0), "{text}");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "plan".as_ref(),
+            "run".as_ref(),
+            lock.as_os_str(),
+            "--input".as_ref(),
+            input.as_os_str(),
+            "--out".as_ref(),
+            out.as_os_str(),
+        ];
+        args.extend(flags.iter().map(std::ffi::OsStr::new));
+        binary(&args)
+    };
+    let good = frnsc_winevt::fixtures::evtx_file("Security");
+    let (code, text) = locked_run("clean", &good, &["--fail-on-loss"]);
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = locked_run("bad", &[7u8; 8192], &["--fail-on-loss"]);
+    assert_eq!(code, Some(3), "{text}");
+    let (code, text) = locked_run("bad-without-flag", &[7u8; 8192], &[]);
+    assert_eq!(code, Some(0), "{text}");
+}
+
 fn cli(input: &Path, out: &Path, flags: &[&str]) -> (Option<i32>, String) {
     let done = Command::new(env!("CARGO_BIN_EXE_frnsc-pipeline"))
         .args(["run", "--input"])
