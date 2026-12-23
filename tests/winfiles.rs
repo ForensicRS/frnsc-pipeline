@@ -14,7 +14,6 @@ use frnsc_pipeline::catalog::Catalog;
 use frnsc_pipeline::evidence;
 use frnsc_pipeline::fixtures::{recycle_i, scheduled_task};
 use frnsc_pipeline::plan::model::{Plan, Selector, Task, PLAN_VERSION};
-use frnsc_pipeline::plan::validate::validate;
 use frnsc_pipeline::run::{run, RunOptions};
 
 const BIN: &str = "$Recycle.Bin/S-1-5-21-1-2-3-1001";
@@ -106,18 +105,30 @@ fn a_locked_run_reads_the_bin_and_the_console_history_only() {
 }
 
 #[test]
-fn scheduled_tasks_cannot_be_planned() {
-    let problems = validate(
-        &plan(&[("windows.scheduled_tasks", "WindowsScheduledTasks")]),
-        &Catalog::standard(),
-        &frnsc_artifacts::CATALOG,
+fn a_locked_run_reads_the_task_files_it_locked() {
+    let dir = TempDir::new("winfiles-tasks");
+    let (c, work, out) = (
+        dir.path().join("case").join("C"),
+        dir.path().join("work"),
+        dir.path().join("out"),
     );
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.contains("declares no ForensicArtifacts definition")),
-        "{problems:?}"
+    let put = |path: &str, bytes: &[u8]| {
+        let path = c.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    };
+    put(
+        "Windows/System32/Tasks/Vendor/Updater",
+        &scheduled_task(r"\Vendor\Updater", r"C:\tool.exe"),
     );
+
+    let plan = plan(&[("windows.scheduled_tasks", "WindowsScheduledTasks")]);
+    let summary = run_lock_into(&lock_of(&plan, &c, &work), &c, &out);
+    let source = &summary.sources[0];
+    let all = outputs(&out.join(&source.dir));
+    assert_eq!(source.records, 1, "{:?}", source.errors);
+    assert!(all.contains("tool.exe"), "{all}");
+    assert_eq!(source.lock.as_ref().unwrap().denied_total, 0, "{all}");
 }
 
 /// An image's volume is not mounted as `C:`.
