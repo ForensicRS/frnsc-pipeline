@@ -72,6 +72,10 @@ cargo run --release -p frnsc-pipeline -- bench --evidence path/to/C --evidence v
 
 ## Plans
 
+**Experimental, and frozen.** Plans, locked runs, approvals, seals and MCP forensic mode were an
+experiment and are not being developed further. Do not rely on them for casework; see
+[Coverage and limitations](#coverage-and-limitations). Ordinary runs are not affected.
+
 A plan names what to run by parser and ForensicArtifacts definition, never by path
 (forensic-rs `docs/adr/0006-plan-and-lock.md`):
 
@@ -242,6 +246,8 @@ cargo test -p frnsc-pipeline
   and a Brave `History` in its place, locks both and reads only Brave's. An ordinary
   run does the same. To notice it, compare the lock's inputs with the sources in
   `provenance.json`.
+- **Locked runs can miss Linux and macOS shell history:** a lock may name only one user's
+  history file and leave the others out, with no error. An ordinary run reads them all.
 - **Gaps:** crates that parse an artifact but have no parser factory yet are listed as gaps in
   `summary.json` for each run (`cargo run -p frnsc-pipeline -- catalog` shows the current list).
   Prefetch, SRUM and event logs are no longer gaps: they run as `windows.prefetch`,

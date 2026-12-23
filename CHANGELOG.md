@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Plans, locked runs, approvals, seals and MCP forensic mode are marked experimental and frozen.
+  Known limit: a locked run can miss Linux and macOS shell history. Ordinary runs are not
+  affected.
 - **Breaking:** `manifest_version` is 2. The manifest carries `losses` (and
   `max_registry_keys` when set), so a manifest from an older build never compares equal.
 - In a locked run the parsers get an inventory of only what the lock names, so one that finds its
