@@ -63,6 +63,10 @@ const ARTIFACT_PATHS: &[&str] = &[
     "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/notes.lnk",
     "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/AutomaticDestinations/5f7b5f1e01b83767.automaticDestinations-ms",
     "Users/alice/AppData/Roaming/Microsoft/Windows/Recent/CustomDestinations/5f7b5f1e01b83767.customDestinations-ms",
+    "$Recycle.Bin/S-1-5-21-1000-1000-1000-1001/$IAAAAAA.txt",
+    "Recycler/S-1-5-21-1000-1000-1000-1001/INFO2",
+    "Users/alice/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt",
+    "Windows/System32/Tasks/Updater",
 ];
 
 /// File signatures, so a parser gets past its magic check and into the body.
@@ -133,6 +137,15 @@ pub fn standard(catalog: &Catalog) -> Vec<Corpus> {
         kind: CorpusKind::Valid,
         sources: TriageSources::builder()
             .vfs(Arc::new(shell_vfs()))
+            .acquisition(Acquisition::RemoteCollection)
+            .catalog(frnsc_artifacts::catalog())
+            .build(),
+    });
+    out.push(Corpus {
+        name: "valid-winfiles".into(),
+        kind: CorpusKind::Valid,
+        sources: TriageSources::builder()
+            .vfs(Arc::new(winfiles_vfs()))
             .acquisition(Acquisition::RemoteCollection)
             .catalog(frnsc_artifacts::catalog())
             .build(),
@@ -258,6 +271,56 @@ fn shell_vfs() -> InMemoryVirtualFileSystem {
         .with_file(
             format!("{RECENT}/CustomDestinations/5f7b5f1e01b83767.customDestinations-ms"),
             custom_destinations(&[notes, tool]),
+        )
+}
+
+/// A Windows 10 Recycle Bin `$I` file: `original` deleted at a fixed time.
+pub fn recycle_i(original: &str) -> Vec<u8> {
+    let path: Vec<u8> = original
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut b = Vec::new();
+    for field in [2u64, 42, T] {
+        b.extend_from_slice(&field.to_le_bytes());
+    }
+    b.extend_from_slice(&((path.len() / 2) as u32).to_le_bytes());
+    b.extend_from_slice(&path);
+    b
+}
+
+/// A task file as `System32\Tasks` holds it: UTF-16 with its BOM.
+pub fn scheduled_task(uri: &str, command: &str) -> Vec<u8> {
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\
+         <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\
+         <RegistrationInfo><Date>2020-01-01T00:00:00</Date><URI>{uri}</URI></RegistrationInfo>\
+         <Actions Context=\"Author\"><Exec><Command>{command}</Command></Exec></Actions></Task>"
+    );
+    std::iter::once(0xFEFF)
+        .chain(xml.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// A deleted file, console history and two tasks: the `frnsc-winfiles` parsers' inputs.
+fn winfiles_vfs() -> InMemoryVirtualFileSystem {
+    const BIN: &str = "$Recycle.Bin/S-1-5-21-1000-1000-1000-1001";
+    InMemoryVirtualFileSystem::new()
+        .with_file(format!("{BIN}/$IAAAAAA.txt"), recycle_i(r"C:\notes.txt"))
+        .with_file(format!("{BIN}/$IBBBBBB.exe"), recycle_i(r"C:\mimi.exe"))
+        .with_file(
+            "Users/alice/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt",
+            b"whoami\r\nGet-Process\r\n".to_vec(),
+        )
+        .with_file(
+            "Windows/System32/Tasks/Updater",
+            scheduled_task(r"\Updater", r"C:\tool.exe"),
+        )
+        .with_file(
+            "Windows/System32/Tasks/Backup",
+            scheduled_task(r"\Backup", r"C:\backup.exe"),
         )
 }
 

@@ -127,20 +127,25 @@ fn rows_are_sorted_by_definition_name() {
 /// 2026-12-22: frnsc-shell's `windows.lnk` and `windows.jumplists` declare
 /// `WindowsUserRecentFiles`, `WindowsStartupFolders` and the automatic and custom destinations
 /// definitions: 83 -> 87 parser, 652 -> 648 unmapped (87 + 2 + 648 = 737).
+///
+/// 2026-12-23: frnsc-winfiles' `windows.recyclebin` and `windows.powershell.history` declare
+/// `WindowsRecycleBinMetadata` and `WindowsPowerShellHistory` (two more declared), and
+/// `windows.scheduled_tasks` names only the artifact, so `WindowsScheduledTasks` moves from gap to
+/// an inferred parser: 87 -> 90 parser, 2 -> 1 gap, 648 -> 646 unmapped (90 + 1 + 646 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
     let counts = report.counts();
     assert_eq!(
         counts.get(&Status::Parser),
-        Some(&87),
+        Some(&90),
         "{}",
         report.summary()
     );
-    assert_eq!(counts.get(&Status::Gap), Some(&2), "{}", report.summary());
+    assert_eq!(counts.get(&Status::Gap), Some(&1), "{}", report.summary());
     assert_eq!(
         counts.get(&Status::Unmapped),
-        Some(&648),
+        Some(&646),
         "{}",
         report.summary()
     );
@@ -196,18 +201,25 @@ fn the_parser_column_agrees_with_the_status() {
     }
 }
 
-/// Roadmap phase 4 made every covering parser in the standard catalog name its definitions, so
-/// no row is inferred any more: every `Parser` row is `Declared`, by name or as a member of a
+/// Roadmap phase 4 made every covering parser in the standard catalog name its definitions.
+/// Since 2026-12-23 one row is inferred (scheduled tasks); every other `Parser` row is `Declared`, by name or as a member of a
 /// group a parser names (`linux.identity` declares `LinuxReleaseInfo`, which reaches
 /// `LinuxLSBRelease`). A new parser that declares only an `Artifact` would bring inference
 /// back, visibly, here.
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&87));
-    assert_eq!(report.covering_counts().get("inferred"), Some(&0));
+    assert_eq!(report.covering_counts().get("declared"), Some(&89));
+    assert_eq!(report.covering_counts().get("inferred"), Some(&1));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
-        assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
+        // The definition also covers legacy `.job` files, which nothing reads, and the tasks
+        // parser does not name it: it cannot be planned.
+        let expected = if row.definition == "WindowsScheduledTasks" {
+            Covering::Inferred
+        } else {
+            Covering::Declared
+        };
+        assert_eq!(row.covering, Some(expected), "{}", row.definition);
     }
     let lsb = report
         .rows
@@ -323,7 +335,7 @@ fn an_inferred_row_is_marked_as_inferred_in_the_table() {
     assert!(evtx.contains("declared"), "{evtx}");
     assert!(!evtx.contains("inferred"), "{evtx}");
     // A gap is not marked either way.
-    let gap = line("WindowsScheduledTasks");
+    let gap = line("NTFSLogFile");
     assert!(!gap.contains("inferred"), "{gap}");
     assert!(!gap.contains("declared"), "{gap}");
 
@@ -397,7 +409,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("737 definitions: 87 parser, 2 gap, 648 unmapped"),
+        table.contains("737 definitions: 90 parser, 1 gap, 646 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );
