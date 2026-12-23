@@ -238,9 +238,9 @@ cargo test -p frnsc-pipeline
   - A locked run reads only the console host's history (`ConsoleHost_history.txt`), the one file
     `WindowsPowerShellHistory` names. Other hosts' histories (VS Code and the like) need an
     ordinary run; a locked run reports them as refused (`ReadOutsideLock`).
-  - `windows.scheduled_tasks` runs under `run` and `bench` only: it declares no
-    ForensicArtifacts definition, so it cannot be planned. The coverage table lists
-    `WindowsScheduledTasks` as covered by inference, though its legacy `.job` files are not read.
+  - A locked run of `windows.scheduled_tasks` reads the task files `WindowsScheduledTasks` names,
+    down to ten folders, and the registry hives. The definition also names the legacy
+    `%SystemRoot%\Tasks` folder: its `.job` files are locked but not read, and each is an error.
   - PowerShell history records have no timestamp; in `timeline.jsonl` they carry only their
     file's modification time (`powershell.file.mtime`) and line number.
 - **Locked files left unread in locked runs:** when the plan's definitions have no file at their

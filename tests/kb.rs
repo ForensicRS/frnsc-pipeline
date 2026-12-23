@@ -130,8 +130,8 @@ fn rows_are_sorted_by_definition_name() {
 ///
 /// 2026-12-23: frnsc-winfiles' `windows.recyclebin` and `windows.powershell.history` declare
 /// `WindowsRecycleBinMetadata` and `WindowsPowerShellHistory` (two more declared), and
-/// `windows.scheduled_tasks` names only the artifact, so `WindowsScheduledTasks` moves from gap to
-/// an inferred parser: 87 -> 90 parser, 2 -> 1 gap, 648 -> 646 unmapped (90 + 1 + 646 = 737).
+/// `windows.scheduled_tasks` declares `WindowsScheduledTasks`, which moves from gap to parser:
+/// 87 -> 90 parser, 2 -> 1 gap, 648 -> 646 unmapped (90 + 1 + 646 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
@@ -201,25 +201,18 @@ fn the_parser_column_agrees_with_the_status() {
     }
 }
 
-/// Roadmap phase 4 made every covering parser in the standard catalog name its definitions.
-/// Since 2026-12-23 one row is inferred (scheduled tasks); every other `Parser` row is `Declared`, by name or as a member of a
+/// Roadmap phase 4 made every covering parser in the standard catalog name its definitions, so
+/// no row is inferred any more: every `Parser` row is `Declared`, by name or as a member of a
 /// group a parser names (`linux.identity` declares `LinuxReleaseInfo`, which reaches
 /// `LinuxLSBRelease`). A new parser that declares only an `Artifact` would bring inference
 /// back, visibly, here.
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&89));
-    assert_eq!(report.covering_counts().get("inferred"), Some(&1));
+    assert_eq!(report.covering_counts().get("declared"), Some(&90));
+    assert_eq!(report.covering_counts().get("inferred"), Some(&0));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
-        // The definition also covers legacy `.job` files, which nothing reads, and the tasks
-        // parser does not name it: it cannot be planned.
-        let expected = if row.definition == "WindowsScheduledTasks" {
-            Covering::Inferred
-        } else {
-            Covering::Declared
-        };
-        assert_eq!(row.covering, Some(expected), "{}", row.definition);
+        assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
     }
     let lsb = report
         .rows
