@@ -238,6 +238,15 @@ cargo test -p frnsc-pipeline
   Startup are read. Links in the Start Menu, on the Desktop or planted elsewhere need an ordinary
   run; `lock.not_offered` counts them. On a flat collection a lock names no `.lnk`, and Jump Lists
   are found by file name only when none is at its normal location.
+- **Recycle Bin, PowerShell history and scheduled tasks** (frnsc-winfiles):
+  - A locked run reads only the console host's history (`ConsoleHost_history.txt`), the one file
+    `WindowsPowerShellHistory` names. Other hosts' histories (VS Code and the like) need an
+    ordinary run; a locked run reports them as refused (`ReadOutsideLock`).
+  - `windows.scheduled_tasks` runs under `run` and `bench` only: it declares no
+    ForensicArtifacts definition, so it cannot be planned. The coverage table lists
+    `WindowsScheduledTasks` as covered by inference, though its legacy `.job` files are not read.
+  - PowerShell history records have no timestamp; in `timeline.jsonl` they carry only their
+    file's modification time (`powershell.file.mtime`) and line number.
 - **Locked files left unread in locked runs:** when the plan's definitions have no file at their
   normal locations, the lock takes every file with their names. If one of those is at the normal
   location of another definition of the same parser, the parser finds that one by location, does

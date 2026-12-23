@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `windows.recyclebin`, `windows.powershell.history` and `windows.scheduled_tasks`, from
+  frnsc-winfiles. A locked run reads only the console host's history, and scheduled tasks cannot
+  be planned (README, limitations).
+
 ### Changed
 
 - Plans, locked runs, approvals, seals and MCP forensic mode are marked experimental and frozen.

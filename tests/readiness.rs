@@ -38,6 +38,10 @@ fn parsers_with_fixtures_are_pipeline_ready() {
         "windows.ntfs.sds",
         "windows.registry.feature_usage",
         "windows.prefetch",
+        // frnsc-winfiles
+        "windows.recyclebin",
+        "windows.powershell.history",
+        "windows.scheduled_tasks",
         // frnsc-shell
         "windows.lnk",
         "windows.jumplists",

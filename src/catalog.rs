@@ -125,6 +125,18 @@ impl Catalog {
             CatalogEntry::parser("frnsc-winreg-activity", frnsc_winreg_activity::ShellBagsParserFactory::new()),
             CatalogEntry::parser("frnsc-shell", frnsc_shell::LnkParserFactory::new()),
             CatalogEntry::parser("frnsc-shell", frnsc_shell::JumpListParserFactory::new()),
+            CatalogEntry::parser(
+                "frnsc-winfiles",
+                frnsc_winfiles::recyclebin::RecycleBinParserFactory::new(),
+            ),
+            CatalogEntry::parser(
+                "frnsc-winfiles",
+                frnsc_winfiles::psreadline::PowerShellHistoryParserFactory::new(),
+            ),
+            CatalogEntry::parser(
+                "frnsc-winfiles",
+                frnsc_winfiles::tasks::ScheduledTasksParserFactory::new(),
+            ),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::parser::BrowserHistoryParserFactory::new()),
             CatalogEntry::parser("frnsc-sqlite", frnsc_sqlite::artifacts::firefox::FirefoxHistoryParserFactory::new()),
             CatalogEntry::parser(
