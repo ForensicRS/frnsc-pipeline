@@ -30,6 +30,7 @@ pub mod manifest;
 pub mod mcp;
 pub mod plan;
 pub mod readiness;
+pub mod remnants;
 pub mod run;
 pub mod skip;
 pub mod store;

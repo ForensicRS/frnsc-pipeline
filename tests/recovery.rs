@@ -197,3 +197,111 @@ fn the_flag_reaches_the_run() {
     assert!(text.contains("2 deleted"), "{text}");
     assert_eq!(manifest_of(&out)["recover_deleted"], true);
 }
+
+/// A SRUM database with one more table, no parser's: a current row, a flagged version of it
+/// that differs, and a flagged row of another id.
+fn srum_with_remnants() -> Vec<u8> {
+    use frnsc_esedb::fixtures::{Record, TableBuilder};
+    use frnsc_esedb::ColumnType;
+    let row = |id: i32, value: i32| Record::new().long(1, id).long(2, value);
+    let table = TableBuilder::new(
+        "{NEW-TABLE}",
+        &[
+            (1, ColumnType::Long, "AutoIncId"),
+            (2, ColumnType::Long, "Value"),
+        ],
+    )
+    .with_row(row(1, 10))
+    .deleted_row(row(1, 99))
+    .deleted_row(row(2, 20));
+    frnsc_esedb::fixtures::srum::srum_builder()
+        .with_table(table)
+        .build()
+        .unwrap()
+}
+
+fn srum_folder(root: &Path) -> PathBuf {
+    folder(
+        root,
+        &[(
+            "Windows/System32/sru/SRUDB.dat".to_string(),
+            srum_with_remnants(),
+        )],
+    )
+}
+
+fn source_file(out: &Path, summary: &RunSummary, name: &str) -> String {
+    std::fs::read_to_string(out.join(&summary.sources[0].dir).join(name)).unwrap()
+}
+
+#[test]
+fn srum_remnants_go_to_their_own_file() {
+    let dir = TempDir::new("remnants");
+    let c = srum_folder(dir.path());
+    let out = dir.path().join("out");
+    let summary = run_with(Catalog::standard().with_deleted_recovery(), &c, &out, false);
+    let text = source_file(&out, &summary, "recovered-records.jsonl");
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines[0]["table"], "{NEW-TABLE}");
+    assert_eq!(lines[0]["state"], "flagged_deleted");
+    assert_eq!(lines[0]["relation"], "differs");
+    assert_eq!(lines[1]["relation"], "none_current");
+    assert!(!source_file(&out, &summary, "timeline.jsonl").contains("flagged_deleted"));
+
+    let database = &summary.sources[0].databases[0];
+    assert_eq!(database.parser, "windows.srum");
+    assert_eq!(database.unparsed_tables, ["{NEW-TABLE}"]);
+    let remnants = database.remnants.as_ref().unwrap();
+    assert_eq!(remnants.flagged_deleted["differs"], 1);
+    assert_eq!(remnants.flagged_deleted["none_current"], 1);
+    assert_eq!(remnants.not_searched, "freed pages and secondary indexes");
+    assert!(manifest_of(&out)["outputs"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .any(|k| k.ends_with("recovered-records.jsonl")));
+}
+
+#[test]
+fn without_the_flag_the_summary_says_not_looked_for() {
+    let dir = TempDir::new("remnants-off");
+    let c = srum_folder(dir.path());
+    let out = dir.path().join("out");
+    let summary = run_with(Catalog::standard(), &c, &out, false);
+    let json = serde_json::to_value(&summary.sources[0]).unwrap();
+    assert_eq!(json["databases"][0]["unparsed_tables"][0], "{NEW-TABLE}");
+    assert!(json["databases"][0]["remnants"].is_null(), "{json}");
+    assert!(json["databases"][0]
+        .as_object()
+        .unwrap()
+        .contains_key("remnants"));
+    assert!(!out
+        .join(&summary.sources[0].dir)
+        .join("recovered-records.jsonl")
+        .exists());
+}
+
+#[test]
+fn a_parallel_and_a_serial_run_write_the_same_remnants() {
+    let dir = TempDir::new("remnants-par");
+    let c = srum_folder(dir.path());
+    let written: Vec<String> = [false, true]
+        .into_iter()
+        .map(|parallel| {
+            let out = dir.path().join(format!("out-{parallel}"));
+            let summary = run_with(
+                Catalog::standard().with_deleted_recovery(),
+                &c,
+                &out,
+                parallel,
+            );
+            source_file(&out, &summary, "recovered-records.jsonl")
+        })
+        .collect();
+    assert_eq!(written[0], written[1]);
+    assert!(!written[0].is_empty());
+}

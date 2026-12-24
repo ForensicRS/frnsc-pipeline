@@ -61,8 +61,10 @@ enum Command {
         /// it the definition is cut, which counts as a loss. Recorded in the manifest.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         max_registry_keys: Option<u32>,
-        /// Also carve deleted registry keys and values from unallocated cells, into
-        /// recovered.jsonl beside (never inside) the timeline. Recorded in the manifest.
+        /// Also carve deleted registry keys and values from unallocated cells into
+        /// recovered.jsonl, and the remnants of SRUM and UAL databases into
+        /// recovered-records.jsonl, both beside (never inside) the timeline. Recorded in the
+        /// manifest.
         #[arg(long)]
         recover_deleted: bool,
     },
@@ -530,6 +532,9 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                 );
                 if let Some(recovered) = s.recovered {
                     println!("  {recovered} deleted key(s) and value(s) in recovered.jsonl");
+                }
+                for database in &s.databases {
+                    println!("  {}", database.console_line());
                 }
                 print_parser_gaps(s);
             }

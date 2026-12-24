@@ -54,6 +54,12 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   from every hive into `<source>/recovered.jsonl`, each with its hive and cell offset. They are
   leads, not current state, so they never enter `timeline.jsonl`. A deleted value does not say
   which key it was in.
+- **ESE remnants, in the same pass.** It also writes `<source>/recovered-records.jsonl`: entries
+  flagged deleted and records carved from page free space in every table of the SRUM and UAL
+  databases. A remnant is not always a deletion: `relation` says whether a current row has its id
+  and differs from it, and a carved record can be a false match. Only pages still part of a table
+  are searched. `summary.json` names the tables no parser reads, with or without the flag.
+  Every record of a database, current ones too, comes out with frnsc-esedb's `esedb` tool.
 - **`ExecutionCorrelator` joins Amcache with `$MFT`.** It reports executables that are
   deleted from, or absent in, the volume, and it follows hard links through `ntfs.paths`.
 

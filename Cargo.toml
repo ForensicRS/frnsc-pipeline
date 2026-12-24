@@ -23,7 +23,7 @@ frnsc-shell = "0.1"
 frnsc-winfiles = "0.1"
 # Format factories and backends.
 frnsc-hive = "0.14"
-frnsc-esedb = "0.3"
+frnsc-esedb = { version = "0.3", features = ["json"] }
 frnsc-winevt = "0.1"
 frnsc-ole = "0.1"
 # Listed in the catalog as a gap (no parser factory yet); depended on so the catalog notices

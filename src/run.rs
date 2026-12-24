@@ -31,6 +31,7 @@ use crate::evidence::{Evidence, EvidenceSource, Unmounted};
 use crate::kb;
 use crate::manifest::RunManifest;
 use crate::plan::fs::{LockedFs, NotOffered};
+use crate::remnants::{self, DatabaseSummary};
 use crate::skip::{self, SkippedParser};
 
 pub struct RunOptions {
@@ -213,6 +214,30 @@ fn hive_losses(source: &EvidenceSource, dir: &Path) -> ForensicResult<u64> {
     Ok(losses.len() as u64)
 }
 
+/// The databases of a source (`crate::remnants`), their findings appended to the source's.
+fn database_pass(
+    sources: &TriageSources,
+    opts: &RunOptions,
+    dir: &Path,
+    recover: bool,
+) -> ForensicResult<remnants::Pass> {
+    let pass = remnants::pass(
+        sources,
+        &context(opts, ProvenanceStore::new()),
+        dir,
+        recover,
+    )?;
+    if !pass.findings.is_empty() {
+        let mut findings = OpenOptions::new()
+            .append(true)
+            .open(dir.join("findings.jsonl"))?;
+        for finding in &pass.findings {
+            write_finding(&mut findings, finding)?;
+        }
+    }
+    Ok(pass)
+}
+
 /// One line of `recovered.jsonl`: a deleted key or value, never a live one.
 #[derive(Serialize)]
 struct RecoveredLine<'a> {
@@ -364,6 +389,9 @@ pub struct SourceSummary {
     /// Deleted keys and values written to `recovered.jsonl`, when the run was asked for them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovered: Option<u64>,
+    /// The SRUM and UAL databases found: what of each no parser reads, and its remnants.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub databases: Vec<DatabaseSummary>,
     /// For a locked run: what of the source is outside the lock, and what was refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<LockSummary>,
@@ -765,7 +793,9 @@ fn run_serial(
         true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
         false => (None, 0),
     };
-    let registry_reads = hive_losses(source, dir)? + unrecovered;
+    let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
+    let unsearched = databases.findings.len() as u64;
+    let registry_reads = hive_losses(source, dir)? + unrecovered + unsearched;
     let left_out = lock.map_or(0, |l| refused_by_the_lock(l, result.errors.kept()));
     let losses = Losses::of_source(
         source,
@@ -796,6 +826,7 @@ fn run_serial(
     let (parsers, parsers_empty) = parser_counts(&result.parsers_run, &result.parser_stats);
     let summary = SourceSummary {
         recovered,
+        databases: databases.databases,
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),
@@ -984,7 +1015,9 @@ fn run_parallel(
         true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
         false => (None, 0),
     };
-    let registry_reads = hive_losses(source, dir)? + unrecovered;
+    let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
+    let unsearched = databases.findings.len() as u64;
+    let registry_reads = hive_losses(source, dir)? + unrecovered + unsearched;
     let losses = Losses::of_source(
         source,
         result.errors.total(),
@@ -995,6 +1028,7 @@ fn run_parallel(
     );
     let summary = SourceSummary {
         recovered,
+        databases: databases.databases,
         label: source.label.clone(),
         locator: source.locator.to_string(),
         dir: String::new(),
