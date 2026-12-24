@@ -49,7 +49,7 @@ jobs:
         frnsc-shell = { git = "https://github.com/ForensicRS/frnsc-shell", branch = "main" }
         frnsc-sqlite = { git = "https://github.com/ForensicRS/frnsc-sqlite", branch = "V14" }
         frnsc-vsys = { git = "https://github.com/ForensicRS/frnsc-vsys", branch = "main" }
-        frnsc-winfiles = { git = "https://github.com/SecSamDev/frnsc-winfiles", branch = "frnsc-winfiles-v1" }
+        frnsc-winfiles = { git = "https://github.com/ForensicRS/frnsc-winfiles", branch = "frnsc-winfiles-v1" }
         frnsc-winevt = { git = "https://github.com/ForensicRS/frnsc-winevt", branch = "master" }
         frnsc-winreg-activity = { git = "https://github.com/ForensicRS/frnsc-winreg-activity", branch = "V14" }
         EOF
