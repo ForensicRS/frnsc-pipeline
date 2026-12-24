@@ -9,13 +9,13 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use forensic_rs::prelude::*;
-use frnsc_esedb::ese::coverage::coverage;
-use frnsc_esedb::ese::remnants::{json, scan_table, Labelled, Options, Relation, State};
+use frnsc_esedb::ese::coverage::{coverage, default_key};
+use frnsc_esedb::ese::remnants::{
+    json, scan_table, Labelled, Options, Relation, State, CARVED_CAVEAT, NOT_SEARCHED,
+};
 use frnsc_esedb::srum::{AppEntry, SrumIdIndex};
 use frnsc_esedb::EseDb;
 use serde::Serialize;
-
-const NOT_SEARCHED: &str = "freed pages and secondary indexes";
 
 /// One database in a source's summary.
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +45,7 @@ pub struct RemnantCounts {
     /// Tables that could not be read whole.
     pub incomplete_tables: Vec<String>,
     pub not_searched: &'static str,
+    pub carved_note: &'static str,
 }
 
 impl RemnantCounts {
@@ -153,10 +154,16 @@ pub fn pass(
                         path: name,
                         parser,
                         dirty: db.header().requires_log_replay(),
-                        unparsed_tables: found
-                            .as_ref()
-                            .map(|c| c.unparsed_tables.clone())
-                            .unwrap_or_default(),
+                        unparsed_tables: match found {
+                            Some(found) => found.unparsed_tables,
+                            // Not recognized: no parser reads any of it.
+                            None => db
+                                .table_names()
+                                .into_iter()
+                                .filter(|t| !t.starts_with("MSys"))
+                                .map(str::to_string)
+                                .collect(),
+                        },
                         catalog_incomplete: db.catalog_incomplete().is_some(),
                         error: None,
                         remnants,
@@ -211,19 +218,13 @@ fn recover_database(db: &EseDb, path: &str, out: &mut impl Write) -> ForensicRes
         rejected: 0,
         incomplete_tables: Vec::new(),
         not_searched: NOT_SEARCHED,
+        carved_note: CARVED_CAVEAT,
     };
     let mut written: ForensicResult<()> = Ok(());
     for table in db.table_names() {
-        // SRUM numbers its rows; other tables have no key this run can know.
-        let numbered = db
-            .table(table)?
-            .columns()
-            .iter()
-            .any(|c| c.name == "AutoIncId");
-        let key: &[&str] = if numbered { &["AutoIncId"] } else { &[] };
         let options = Options {
             current: false,
-            key,
+            key: default_key(db, table),
             ..Options::default()
         };
         let scan = scan_table(db, table, &options, &mut |record| {

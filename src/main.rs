@@ -1120,7 +1120,7 @@ fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> Ex
     }
     eprintln!(
         "{} loss(es): {} at a limit, {} damage or left out; {} parser error(s), {} source error(s), {} hive(s) with unreadable cells, \
-         {} dirty hive(s) without logs, {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
+         {} dirty hive(s) without logs, {} database(s) not searched whole, {} inventory error(s), {} parser(s) without a catalog, {} part(s) not mounted",
         losses.total,
         losses.limits,
         losses.damage,
@@ -1128,6 +1128,7 @@ fn report_losses(losses: &frnsc_pipeline::run::Losses, fail_on_loss: bool) -> Ex
         losses.source_errors,
         losses.registry_reads,
         losses.unreplayed_hives,
+        losses.unsearched_databases,
         losses.inventory_errors,
         losses.parsers_without_catalog,
         losses.unmounted

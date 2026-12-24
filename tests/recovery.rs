@@ -305,3 +305,45 @@ fn a_parallel_and_a_serial_run_write_the_same_remnants() {
     assert_eq!(written[0], written[1]);
     assert!(!written[0].is_empty());
 }
+
+/// Runs over a folder holding `database` as `SRUDB.dat`, recovering.
+fn recover_srum(name: &str, database: Vec<u8>) -> (TempDir, PathBuf, RunSummary) {
+    let dir = TempDir::new(name);
+    let c = folder(
+        dir.path(),
+        &[("Windows/System32/sru/SRUDB.dat".to_string(), database)],
+    );
+    let out = dir.path().join("out");
+    let summary = run_with(Catalog::standard().with_deleted_recovery(), &c, &out, false);
+    (dir, out, summary)
+}
+
+#[test]
+fn a_database_without_its_id_map_lists_every_table() {
+    use frnsc_esedb::fixtures::{EseDbBuilder, Record, TableBuilder};
+    let table = TableBuilder::new("T", &[(1, frnsc_esedb::ColumnType::Long, "Id")])
+        .with_row(Record::new().long(1, 1));
+    let bytes = EseDbBuilder::new().with_table(table).build().unwrap();
+    let (_dir, _out, summary) = recover_srum("remnants-nomap", bytes);
+    assert_eq!(summary.sources[0].databases[0].unparsed_tables, ["T"]);
+}
+
+#[test]
+fn a_database_not_searched_whole_is_its_own_loss() {
+    use frnsc_esedb::fixtures::{Record, TableBuilder};
+    let table = TableBuilder::new("{NEW-TABLE}", &[(1, frnsc_esedb::ColumnType::Long, "Id")])
+        .with_row(Record::new().long(1, 1))
+        .damaged_row();
+    let bytes = frnsc_esedb::fixtures::srum::srum_builder()
+        .with_table(table)
+        .build()
+        .unwrap();
+    let (_dir, out, summary) = recover_srum("remnants-damaged", bytes);
+    let source = &summary.sources[0];
+    assert_eq!(source.losses.unsearched_databases, 1);
+    assert_eq!(source.losses.registry_reads, 0);
+    let remnants = source.databases[0].remnants.as_ref().unwrap();
+    assert_eq!(remnants.incomplete_tables, ["{NEW-TABLE}"]);
+    assert!(remnants.carved_note.contains("false match"));
+    assert!(source_file(&out, &summary, "findings.jsonl").contains("recovering remnants"));
+}

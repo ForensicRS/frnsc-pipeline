@@ -122,6 +122,8 @@ pub struct Losses {
     pub registry_reads: u64,
     /// Dirty hives read without their transaction logs.
     pub unreplayed_hives: u64,
+    /// SRUM and UAL databases whose remnants were not searched whole.
+    pub unsearched_databases: u64,
     /// Entries or subtrees the inventory could not read.
     pub inventory_errors: u64,
     /// Parsers that could not look for their artifact for want of a catalog.
@@ -136,6 +138,7 @@ impl Losses {
             + self.source_errors
             + self.registry_reads
             + self.unreplayed_hives
+            + self.unsearched_databases
             + self.inventory_errors
             + self.parsers_without_catalog
             + self.unmounted;
@@ -154,6 +157,7 @@ impl Losses {
             all.source_errors += one.source_errors;
             all.registry_reads += one.registry_reads;
             all.unreplayed_hives += one.unreplayed_hives;
+            all.unsearched_databases += one.unsearched_databases;
             all.inventory_errors += one.inventory_errors;
             all.parsers_without_catalog += one.parsers_without_catalog;
         }
@@ -795,16 +799,20 @@ fn run_serial(
     };
     let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
     let unsearched = databases.findings.len() as u64;
-    let registry_reads = hive_losses(source, dir)? + unrecovered + unsearched;
+    let registry_reads = hive_losses(source, dir)? + unrecovered;
     let left_out = lock.map_or(0, |l| refused_by_the_lock(l, result.errors.kept()));
-    let losses = Losses::of_source(
-        source,
-        result.errors.total() - left_out,
-        at_a_limit(result.errors.by_kind()),
-        registry_reads,
-        &inventory_summary,
-        without_catalog,
-    );
+    let losses = Losses {
+        unsearched_databases: unsearched,
+        ..Losses::of_source(
+            source,
+            result.errors.total() - left_out,
+            at_a_limit(result.errors.by_kind()),
+            registry_reads,
+            &inventory_summary,
+            without_catalog,
+        )
+    }
+    .summed();
     let parsers_skipped = result
         .parsers_skipped
         .into_iter()
@@ -841,7 +849,8 @@ fn run_serial(
             + source.findings.len() as u64
             + extra_findings.len() as u64
             + lock_findings
-            + registry_reads,
+            + registry_reads
+            + unsearched,
         errors: result.errors.iter().map(|e| e.to_string()).collect(),
         errors_total: result.errors.total(),
         errors_by_kind: by_kind(result.errors.by_kind()),
@@ -1017,15 +1026,19 @@ fn run_parallel(
     };
     let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
     let unsearched = databases.findings.len() as u64;
-    let registry_reads = hive_losses(source, dir)? + unrecovered + unsearched;
-    let losses = Losses::of_source(
-        source,
-        result.errors.total(),
-        at_a_limit(result.errors.by_kind()),
-        registry_reads,
-        &inventory_summary,
-        without_catalog,
-    );
+    let registry_reads = hive_losses(source, dir)? + unrecovered;
+    let losses = Losses {
+        unsearched_databases: unsearched,
+        ..Losses::of_source(
+            source,
+            result.errors.total(),
+            at_a_limit(result.errors.by_kind()),
+            registry_reads,
+            &inventory_summary,
+            without_catalog,
+        )
+    }
+    .summed();
     let summary = SourceSummary {
         recovered,
         databases: databases.databases,
@@ -1046,7 +1059,8 @@ fn run_parallel(
         findings: result.findings_count
             + source.findings.len() as u64
             + extra_findings.len() as u64
-            + registry_reads,
+            + registry_reads
+            + unsearched,
         errors: result
             .errors
             .iter()
