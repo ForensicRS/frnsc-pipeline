@@ -173,6 +173,34 @@ fn the_timeline_is_the_recovered_one_and_every_change_is_listed() {
     }
 }
 
+/// What a reused `tmp` log still holds of generation 5 is history, and never a record.
+#[test]
+fn a_recycled_segment_is_listed_and_changes_no_timeline() {
+    let dir = TempDir::new("logs-carved");
+    let c = folder(dir.path(), true);
+    let mut old = LogBuilder::new(5, 8);
+    old.attach(1, SIGNATURE);
+    for record in &transaction(&[delete(1, 2)], true) {
+        old.record(record);
+    }
+    let mut old = old.build().remove(0);
+    old[..4096].fill(0);
+    std::fs::write(c.join(SRU).join("SRUtmp.log"), old).unwrap();
+    let out = dir.path().join("out");
+    let summary = run_over(&c, &out, false);
+
+    let history = lines(&out, &summary, "log-history.jsonl");
+    let carved: Vec<&Value> = history.iter().filter(|l| l["carved"] == true).collect();
+    assert_eq!(carved.len(), 1, "{history:?}");
+    assert_eq!(carved[0]["database_match"], "unverified");
+    let timeline =
+        std::fs::read_to_string(out.join(&summary.sources[0].dir).join("timeline.jsonl")).unwrap();
+    assert_eq!(timeline.matches("ese.log.deleted").count(), 1, "{timeline}");
+    let database = serde_json::to_value(&summary.sources[0].databases[0]).unwrap();
+    assert_eq!(database["replay"]["changes"], 3, "{database}");
+    assert_eq!(database["replay"]["carved"], 1, "{database}");
+}
+
 #[test]
 fn without_logs_nothing_about_them_is_written() {
     let dir = TempDir::new("logs-none");

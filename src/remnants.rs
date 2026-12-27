@@ -57,6 +57,12 @@ pub struct LogSummary {
     /// Log files of the set that did not open or parse: what they hold is missing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unread_logs: Vec<String>,
+    /// Of the changes, those only recycled log segments hold: history, never records.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub carved: u64,
+    /// The recycled segments were not all carved.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub carved_partial: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -294,7 +300,16 @@ fn through_logs(
             written = write_line(out, &json::history_line(name, &entry));
         }
     });
+    // What only recycled segments hold comes after, each line labelled.
+    let carved = logs.carved(db, &set, &mut |entry| {
+        if written.is_ok() {
+            summary.changes += 1;
+            written = write_line(out, &json::history_line(name, &entry));
+        }
+    });
     written?;
+    summary.carved = carved.listed;
+    summary.carved_partial = carved.partial;
     summary.uncommitted_partial = uncommitted.partial;
     let replayed = match logs.replayed {
         Ok((recovered, report)) => {
