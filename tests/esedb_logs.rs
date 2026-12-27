@@ -186,3 +186,18 @@ fn without_logs_nothing_about_them_is_written() {
     let database = serde_json::to_value(&summary.sources[0].databases[0]).unwrap();
     assert!(database.get("replay").is_none(), "{database}");
 }
+
+#[test]
+fn a_log_that_cannot_be_read_is_named() {
+    let dir = TempDir::new("logs-unread");
+    let c = folder(dir.path(), true);
+    std::fs::write(c.join(SRU).join("SRU00002.log"), [1; 10]).unwrap();
+    let out = dir.path().join("out");
+    let summary = run_over(&c, &out, false);
+    let database = &summary.sources[0].databases[0];
+    let said = serde_json::to_value(database).unwrap();
+    assert_eq!(said["replay"]["unread_logs"][0], "SRU00002.log", "{said}");
+    assert!(database
+        .console_line()
+        .contains("1 log file(s) could not be read"));
+}

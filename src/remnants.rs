@@ -54,6 +54,9 @@ pub struct LogSummary {
     pub stopped_at: Vec<String>,
     /// Not every insert that never committed could be followed.
     pub uncommitted_partial: bool,
+    /// Log files of the set that did not open or parse: what they hold is missing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread_logs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,6 +117,10 @@ impl DatabaseSummary {
                 }
                 .to_string(),
             );
+        }
+        let unread = self.replay.as_ref().map_or(0, |l| l.unread_logs.len());
+        if unread > 0 {
+            said.push(format!("{unread} log file(s) could not be read"));
         }
         if let Some(logs) = self.replay.as_ref().filter(|l| l.changes > 0) {
             said.push(format!(
@@ -277,6 +284,7 @@ fn through_logs(
     let logs = read_logs(db, &set, Replaying::default());
     let mut summary = LogSummary {
         stopped_at: logs.stopped_at.iter().map(|at| format!("{at:?}")).collect(),
+        unread_logs: set.unread.clone(),
         ..LogSummary::default()
     };
     let mut written: ForensicResult<()> = Ok(());
