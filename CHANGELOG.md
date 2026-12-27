@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their tables no longer offer go to `<source>/recovered-records.jsonl`, each labelled
   `flagged_deleted` or `carved`, with how it relates to the current row of its id and the columns
   not read. SRUM records also carry the names the current ID map gives (`current_id_map`).
+- SRUM and UAL databases are read through the transaction logs beside them: the timeline is what
+  Windows recovery would leave, plus the rows a committed delete removed, and every change the
+  logs hold goes to `<source>/log-history.jsonl`. `summary.json` says what the replay gave.
 - `summary.json` lists each SRUM and UAL database (`databases`): tables no parser reads, whether
   it needs its transaction logs, and remnant counts (`null` when not looked for). A database whose remnants could not be searched
   whole is a finding and a loss (`losses.unsearched_databases`).
