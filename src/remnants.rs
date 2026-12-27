@@ -176,6 +176,11 @@ pub fn pass(
         for path in paths {
             let name = path.to_string();
             let db = fs.open(path.as_path()).and_then(EseDb::from_virtual_file);
+            // Log replay asks the logs for the name: copies of a database keep its signature.
+            let db = db.map(|db| match path.file_name() {
+                Some(file) => db.with_file_name(file),
+                None => db,
+            });
             let summary = match db {
                 Ok(db) => {
                     let (replayed, replay) =

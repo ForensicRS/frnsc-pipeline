@@ -60,7 +60,8 @@ fn transaction(records: &[Vec<u8>], commit: bool) -> Vec<Vec<u8>> {
 /// Row 1 deleted and committed, row 2's delete left open.
 fn log() -> Vec<u8> {
     let mut log = LogBuilder::new(1, 8);
-    log.attach(1, SIGNATURE);
+    log.attach(1, SIGNATURE)
+        .attached_from("C:\\Windows\\System32\\sru\\SRUDB.dat");
     let mut records = transaction(&[delete(0, 1)], true);
     records.extend(transaction(&[delete(1, 2)], false));
     for record in &records {
