@@ -62,7 +62,7 @@ enum Command {
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         max_registry_keys: Option<u32>,
         /// Also carve deleted registry keys and values from unallocated cells into
-        /// recovered.jsonl, and the remnants of SRUM and UAL databases into
+        /// recovered.jsonl, and the remnants of SRUM, UAL, Windows Search and BITS databases into
         /// recovered-records.jsonl, both beside (never inside) the timeline. Recorded in the
         /// manifest.
         #[arg(long)]

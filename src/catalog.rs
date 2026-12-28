@@ -149,6 +149,9 @@ impl Catalog {
             CatalogEntry::parser("frnsc-winevt", frnsc_winevt::EvtxParserFactory::new()),
             CatalogEntry::parser("frnsc-esedb", frnsc_esedb::srum::SrumParserFactory::new()),
             CatalogEntry::parser("frnsc-esedb", frnsc_esedb::ual::UalParserFactory::new()),
+            CatalogEntry::parser("frnsc-esedb", frnsc_esedb::webcache::WebCacheParserFactory::new()),
+            CatalogEntry::parser("frnsc-esedb", frnsc_esedb::search::WindowsSearchParserFactory::new()),
+            CatalogEntry::parser("frnsc-esedb", frnsc_esedb::bits::BitsParserFactory::new()),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::unix::utmp::UtmpParserFactory::new()),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::log::syslog::SyslogParserFactory::new()),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::log::audit::AuditParserFactory::new()),
@@ -252,7 +255,7 @@ impl Catalog {
         self
     }
 
-    /// The replay budget of the SRUM and UAL databases, when it is not its default: it changes
+    /// The replay budget of the ESE databases, when it is not its default: it changes
     /// the output, so the manifest names it.
     pub fn replay_budget_mib(&self) -> Option<u32> {
         self.replay_budget_mib
@@ -274,14 +277,21 @@ impl Catalog {
                 continue;
             };
             let id = &parser.descriptor().id;
-            let replacement: Arc<dyn ArtifactParserFactory> =
-                if *id == frnsc_esedb::srum::parser::PARSER_ID {
-                    Arc::new(frnsc_esedb::srum::SrumParserFactory::new().with_replay(replay))
-                } else if *id == frnsc_esedb::ual::PARSER_ID {
-                    Arc::new(frnsc_esedb::ual::UalParserFactory::new().with_replay(replay))
-                } else {
-                    continue;
-                };
+            let replacement: Arc<dyn ArtifactParserFactory> = if *id
+                == frnsc_esedb::srum::parser::PARSER_ID
+            {
+                Arc::new(frnsc_esedb::srum::SrumParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::ual::PARSER_ID {
+                Arc::new(frnsc_esedb::ual::UalParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::webcache::PARSER_ID {
+                Arc::new(frnsc_esedb::webcache::WebCacheParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::search::PARSER_ID {
+                Arc::new(frnsc_esedb::search::WindowsSearchParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::bits::PARSER_ID {
+                Arc::new(frnsc_esedb::bits::BitsParserFactory::new().with_replay(replay))
+            } else {
+                continue;
+            };
             entry.component = Component::Parser(replacement);
         }
         self

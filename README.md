@@ -54,16 +54,17 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   from every hive into `<source>/recovered.jsonl`, each with its hive and cell offset. They are
   leads, not current state, so they never enter `timeline.jsonl`. A deleted value does not say
   which key it was in.
-- **ESE transaction logs.** A SRUM or UAL database that was not shut down cleanly is read through
-  the logs beside it. The timeline holds what Windows recovery would leave, plus the rows a
+- **ESE transaction logs.** A SRUM, UAL, WebCache, Windows Search or BITS database that was not shut
+  down cleanly is read through the logs beside it. The timeline holds what Windows recovery would leave, plus the rows a
   committed delete removed where the logs hold their values (`ese.log.deleted`). Every logged
   change, rolled back and unfinished ones too, is in `<source>/log-history.jsonl`, with or without
   `--recover-deleted`. A database whose logs cannot be replayed is read as the file has it.
   Replaying holds up to 256 MiB of changed pages; `run --replay-budget <MiB>` raises that for a
   database refused for it, and reading the logs for history holds up to about four times as much.
 - **ESE remnants, in the same pass.** It also writes `<source>/recovered-records.jsonl`: entries
-  flagged deleted and records carved from page free space in every table of the SRUM and UAL
-  databases. A remnant is not always a deletion: `relation` says whether a current row has its id
+  flagged deleted and records carved from page free space in every table of the SRUM, UAL,
+  Windows Search and BITS databases. The log history covers the same four. WebCache is in
+  neither: these files hold raw rows, and its rows hold cookie values (`esedb` reads them). A remnant is not always a deletion: `relation` says whether a current row has its id
   and differs from it, and a carved record can be a false match. Only pages still part of a table
   are searched. `summary.json` names the tables no parser reads, with or without the flag.
   Every record of a database, current ones too, comes out with frnsc-esedb's `esedb` tool.

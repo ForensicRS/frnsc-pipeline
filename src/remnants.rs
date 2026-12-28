@@ -157,7 +157,7 @@ pub struct Pass {
 
 type Locate = fn(&ParseContext<'_>) -> ForensicResult<(Vec<FPathBuf>, Vec<ForensicError>)>;
 
-/// Describes every SRUM and UAL database of `sources`; with `recover`, also writes their remnants
+/// Describes every SRUM, UAL, Windows Search and BITS database of `sources`; with `recover`, also writes their remnants
 /// into `<dir>/recovered-records.jsonl`.
 pub fn pass(
     sources: &TriageSources,
@@ -180,7 +180,8 @@ pub fn pass(
     };
     // Created with the first database that has logs beside it.
     let mut history = None;
-    let kinds: [(&'static str, Locate); 2] = [
+    // WebCache is not here: these files hold raw rows, and its rows hold cookie values.
+    let kinds: [(&'static str, Locate); 4] = [
         (
             frnsc_esedb::srum::parser::PARSER_ID,
             frnsc_esedb::srum::locate_databases,
@@ -188,6 +189,14 @@ pub fn pass(
         (
             frnsc_esedb::ual::PARSER_ID,
             frnsc_esedb::ual::locate_databases,
+        ),
+        (
+            frnsc_esedb::search::PARSER_ID,
+            frnsc_esedb::search::locate_databases,
+        ),
+        (
+            frnsc_esedb::bits::PARSER_ID,
+            frnsc_esedb::bits::locate_databases,
         ),
     ];
     for (parser, locate) in kinds {

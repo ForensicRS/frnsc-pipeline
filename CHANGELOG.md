@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `windows.webcache`, `windows.search` and `windows.bits`, from frnsc-esedb: Internet Explorer
+  and legacy Edge history, cache and downloads; the Windows Search index; BITS jobs and transfers.
+- The log history, `summary.json`'s `databases` and `run --recover-deleted` also cover Windows
+  Search and BITS databases. Not WebCache: these hold raw rows, and its rows hold cookie values.
+
 - `run --recover-deleted` also covers SRUM and UAL databases: the rows their pages still hold and
   their tables no longer offer go to `<source>/recovered-records.jsonl`, each labelled
   `flagged_deleted` or `carved`, with how it relates to the current row of its id and the columns

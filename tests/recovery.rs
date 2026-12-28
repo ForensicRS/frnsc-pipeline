@@ -347,3 +347,46 @@ fn a_database_not_searched_whole_is_its_own_loss() {
     assert!(remnants.carved_note.contains("false match"));
     assert!(source_file(&out, &summary, "findings.jsonl").contains("recovering remnants"));
 }
+
+#[test]
+fn webcache_search_and_bits_databases_are_parsed_and_described() {
+    use frnsc_esedb::fixtures::{bits, search, webcache};
+    let dir = TempDir::new("ese-more");
+    let c = folder(
+        dir.path(),
+        &[
+            (
+                "Users/ana/AppData/Local/Microsoft/Windows/WebCache/WebCacheV01.dat".to_string(),
+                webcache::database().unwrap(),
+            ),
+            (
+                "ProgramData/Microsoft/Search/Data/Applications/Windows/Windows.edb".to_string(),
+                search::database().unwrap(),
+            ),
+            (
+                "ProgramData/Microsoft/Network/Downloader/qmgr.db".to_string(),
+                bits::sample().unwrap(),
+            ),
+        ],
+    );
+    let out = dir.path().join("out");
+    let catalog = Catalog::standard()
+        .with_deleted_recovery()
+        .with_replay_budget(64);
+    let summary = run_with(catalog, &c, &out, false);
+    let timeline = source_file(&out, &summary, "timeline.jsonl");
+    for field in ["webcache.url", "search.record", "bits.record"] {
+        assert!(timeline.contains(field), "{field}");
+    }
+    // WebCache is left out of the recovery pass: its raw rows carry cookie values.
+    let described: Vec<&str> = summary.sources[0]
+        .databases
+        .iter()
+        .map(|d| d.parser)
+        .collect();
+    assert_eq!(described, ["windows.search", "windows.bits"]);
+    assert!(summary.sources[0]
+        .databases
+        .iter()
+        .all(|d| d.error.is_none() && d.remnants.is_some()));
+}

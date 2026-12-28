@@ -132,20 +132,24 @@ fn rows_are_sorted_by_definition_name() {
 /// `WindowsRecycleBinMetadata` and `WindowsPowerShellHistory` (two more declared), and
 /// `windows.scheduled_tasks` declares `WindowsScheduledTasks`, which moves from gap to parser:
 /// 87 -> 90 parser, 2 -> 1 gap, 648 -> 646 unmapped (90 + 1 + 646 = 737).
+///
+/// 2026-12-28: frnsc-esedb's `windows.webcache`, `windows.search` and `windows.bits` declare
+/// `InternetExplorerHistoryDatabaseFile`, `WindowsSearchDatabaseFile` and `WindowsBITSQueueManagerDatabases`:
+/// 90 -> 93 parser, 646 -> 643 unmapped (93 + 1 + 643 = 737).
 #[test]
 fn the_counts_are_pinned() {
     let report = report();
     let counts = report.counts();
     assert_eq!(
         counts.get(&Status::Parser),
-        Some(&90),
+        Some(&93),
         "{}",
         report.summary()
     );
     assert_eq!(counts.get(&Status::Gap), Some(&1), "{}", report.summary());
     assert_eq!(
         counts.get(&Status::Unmapped),
-        Some(&646),
+        Some(&643),
         "{}",
         report.summary()
     );
@@ -209,7 +213,7 @@ fn the_parser_column_agrees_with_the_status() {
 #[test]
 fn coverage_is_inferred_until_the_parsers_declare_their_definitions() {
     let report = report();
-    assert_eq!(report.covering_counts().get("declared"), Some(&90));
+    assert_eq!(report.covering_counts().get("declared"), Some(&93));
     assert_eq!(report.covering_counts().get("inferred"), Some(&0));
     for row in report.rows.iter().filter(|r| r.status == Status::Parser) {
         assert_eq!(row.covering, Some(Covering::Declared), "{}", row.definition);
@@ -402,7 +406,7 @@ fn the_table_carries_the_kb_commit_and_the_counts() {
         .to_table();
     assert!(table.contains(frnsc_artifacts::KB_COMMIT), "{table:.200}");
     assert!(
-        table.contains("737 definitions: 90 parser, 1 gap, 646 unmapped"),
+        table.contains("737 definitions: 93 parser, 1 gap, 643 unmapped"),
         "{}",
         table.lines().last().unwrap_or_default()
     );
