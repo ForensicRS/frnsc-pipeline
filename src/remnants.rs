@@ -60,6 +60,15 @@ pub struct LogSummary {
     /// Of the changes, those only recycled log segments hold: history, never records.
     #[serde(skip_serializing_if = "is_zero")]
     pub carved: u64,
+    /// Records left out of the carving because part of them is gone.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub carved_split_records: u64,
+    /// Recycled segments not read to their end.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub carved_unreadable_segments: u64,
+    /// Files not carved because their header names another log set, or could be of one.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub carved_other_set_files: u64,
     /// The recycled segments were not all carved.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub carved_partial: bool,
@@ -309,6 +318,9 @@ fn through_logs(
     });
     written?;
     summary.carved = carved.listed;
+    summary.carved_split_records = carved.split;
+    summary.carved_unreadable_segments = carved.unreadable_segments;
+    summary.carved_other_set_files = carved.other_set_files;
     summary.carved_partial = carved.partial;
     summary.uncommitted_partial = uncommitted.partial;
     let replayed = match logs.replayed {

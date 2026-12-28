@@ -180,6 +180,8 @@ fn a_recycled_segment_is_listed_and_changes_no_timeline() {
     let c = folder(dir.path(), true);
     let mut old = LogBuilder::new(5, 8);
     old.attach(1, SIGNATURE);
+    // The last piece of a record whose beginning is gone.
+    old.record(&[77, 4, 0, 1, 2, 3, 4]);
     for record in &transaction(&[delete(1, 2)], true) {
         old.record(record);
     }
@@ -199,6 +201,7 @@ fn a_recycled_segment_is_listed_and_changes_no_timeline() {
     let database = serde_json::to_value(&summary.sources[0].databases[0]).unwrap();
     assert_eq!(database["replay"]["changes"], 3, "{database}");
     assert_eq!(database["replay"]["carved"], 1, "{database}");
+    assert_eq!(database["replay"]["carved_split_records"], 1, "{database}");
 }
 
 #[test]
