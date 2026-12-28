@@ -15,6 +15,7 @@ use forensic_rs::pipeline::registry_collector::{self, RegistryCollector};
 use std::sync::Arc;
 
 use forensic_rs::prelude::*;
+use frnsc_esedb::ese::log::replay::Options as Replaying;
 
 /// What one catalog entry contributes.
 pub enum Component {
@@ -87,6 +88,7 @@ pub struct Catalog {
     entries: Vec<CatalogEntry>,
     max_registry_keys: Option<usize>,
     recover_deleted: bool,
+    replay_budget_mib: Option<u32>,
 }
 
 impl Catalog {
@@ -204,6 +206,7 @@ impl Catalog {
             entries,
             max_registry_keys: None,
             recover_deleted: false,
+            replay_budget_mib: None,
         }
     }
 
@@ -213,6 +216,7 @@ impl Catalog {
             entries,
             max_registry_keys: None,
             recover_deleted: false,
+            replay_budget_mib: None,
         }
     }
 
@@ -245,6 +249,41 @@ impl Catalog {
             }
         }
         self.max_registry_keys = Some(max);
+        self
+    }
+
+    /// The replay budget of the SRUM and UAL databases, when it is not its default: it changes
+    /// the output, so the manifest names it.
+    pub fn replay_budget_mib(&self) -> Option<u32> {
+        self.replay_budget_mib
+    }
+
+    /// What reading a database through its transaction logs may hold.
+    pub fn replaying(&self) -> Replaying {
+        self.replay_budget_mib
+            .map_or_else(Replaying::default, Replaying::mebibytes)
+    }
+
+    /// Lets a log replay hold up to `mib` MiB of changed pages (default 256). For `run`: a lock
+    /// does not carry it, so locked runs keep the default.
+    pub fn with_replay_budget(mut self, mib: u32) -> Self {
+        self.replay_budget_mib = Some(mib);
+        let replay = self.replaying();
+        for entry in &mut self.entries {
+            let Component::Parser(parser) = &entry.component else {
+                continue;
+            };
+            let id = &parser.descriptor().id;
+            let replacement: Arc<dyn ArtifactParserFactory> =
+                if *id == frnsc_esedb::srum::parser::PARSER_ID {
+                    Arc::new(frnsc_esedb::srum::SrumParserFactory::new().with_replay(replay))
+                } else if *id == frnsc_esedb::ual::PARSER_ID {
+                    Arc::new(frnsc_esedb::ual::UalParserFactory::new().with_replay(replay))
+                } else {
+                    continue;
+                };
+            entry.component = Component::Parser(replacement);
+        }
         self
     }
 

@@ -59,6 +59,8 @@ parsers (catalog.rs) ─► analyzers (ExecutionCorrelator) ─► sinks
   committed delete removed where the logs hold their values (`ese.log.deleted`). Every logged
   change, rolled back and unfinished ones too, is in `<source>/log-history.jsonl`, with or without
   `--recover-deleted`. A database whose logs cannot be replayed is read as the file has it.
+  Replaying holds up to 256 MiB of changed pages; `run --replay-budget <MiB>` raises that for a
+  database refused for it, and reading the logs for history holds up to about four times as much.
 - **ESE remnants, in the same pass.** It also writes `<source>/recovered-records.jsonl`: entries
   flagged deleted and records carved from page free space in every table of the SRUM and UAL
   databases. A remnant is not always a deletion: `relation` says whether a current row has its id

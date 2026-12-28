@@ -67,6 +67,11 @@ enum Command {
         /// manifest.
         #[arg(long)]
         recover_deleted: bool,
+        /// The most changed pages, in MiB, that replaying the transaction logs of a SRUM or UAL
+        /// database holds (default 256). Past it the database is read as the file has it. Reading
+        /// the logs for history holds up to about four times this. Recorded in the manifest.
+        #[arg(long)]
+        replay_budget: Option<u32>,
     },
     /// List every crate the pipeline uses: parsers, formats, backends and gaps.
     Catalog {
@@ -481,6 +486,7 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
             fail_on_loss,
             max_registry_keys,
             recover_deleted,
+            replay_budget,
         } => {
             let catalog = match max_registry_keys {
                 Some(max) => catalog.with_max_registry_keys(max as usize),
@@ -490,6 +496,10 @@ fn real_main(cli: Cli) -> ForensicResult<ExitCode> {
                 catalog.with_deleted_recovery()
             } else {
                 catalog
+            };
+            let catalog = match replay_budget {
+                Some(mib) => catalog.with_replay_budget(mib),
+                None => catalog,
             };
             let scratch = work_dir.clone().unwrap_or_else(|| out.join(".work"));
             if is_inside(&scratch, &input) {

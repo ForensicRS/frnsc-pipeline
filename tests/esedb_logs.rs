@@ -204,6 +204,56 @@ fn a_recycled_segment_is_listed_and_changes_no_timeline() {
     assert_eq!(database["replay"]["carved_split_records"], 1, "{database}");
 }
 
+/// The parsers and the history both take the budget: neither replays past it.
+#[test]
+fn a_replay_budget_the_logs_exceed_leaves_the_files_rows_and_says_so() {
+    let dir = TempDir::new("logs-budget");
+    let c = folder(dir.path(), true);
+    let out = dir.path().join("out");
+    let done = std::process::Command::new(env!("CARGO_BIN_EXE_frnsc-pipeline"))
+        .args([
+            "run",
+            "--host",
+            "TEST-HOST",
+            "--replay-budget",
+            "0",
+            "--input",
+        ])
+        .arg(&c)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(out.join(name)).unwrap()).unwrap()
+    };
+    assert_eq!(read("manifest.json")["replay_budget_mib"], 0);
+    let summary = read("summary.json");
+    let source = &summary["sources"][0];
+    let refused = source["databases"][0]["replay"]["refused"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(refused.contains("--replay-budget"), "{summary}");
+    let at = out.join(source["dir"].as_str().unwrap());
+    let timeline = std::fs::read_to_string(at.join("timeline.jsonl")).unwrap();
+    assert_eq!(timeline.lines().count(), 2, "{timeline}");
+    assert!(!timeline.contains("ese.log.deleted"), "{timeline}");
+    let findings = std::fs::read_to_string(at.join("findings.jsonl")).unwrap();
+    assert!(findings.contains("replay budget"), "{findings}");
+}
+
+/// A run that did not set it does not name it.
+#[test]
+fn the_default_replay_budget_is_not_in_the_manifest() {
+    let dir = TempDir::new("logs-budget-default");
+    let c = folder(dir.path(), true);
+    let out = dir.path().join("out");
+    run_over(&c, &out, false);
+    let manifest = std::fs::read_to_string(out.join("manifest.json")).unwrap_or_default();
+    assert!(!manifest.contains("replay_budget"), "{manifest}");
+}
+
 #[test]
 fn without_logs_nothing_about_them_is_written() {
     let dir = TempDir::new("logs-none");

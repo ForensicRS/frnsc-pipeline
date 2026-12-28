@@ -13,7 +13,7 @@ use std::sync::Arc;
 use forensic_rs::prelude::*;
 use frnsc_esedb::ese::coverage::{coverage, default_key};
 use frnsc_esedb::ese::log::replay::history::{read_logs, Replayed};
-use frnsc_esedb::ese::log::replay::{logs_beside, Options as Replaying};
+use frnsc_esedb::ese::log::replay::{logs_beside, Options as Replaying, ReplayError};
 use frnsc_esedb::ese::remnants::{
     json, scan_replayed, scan_table, Labelled, Options, Relation, State, CARVED_CAVEAT,
     NOT_SEARCHED,
@@ -164,6 +164,7 @@ pub fn pass(
     triage: &TriageContext,
     dir: &Path,
     recover: bool,
+    replaying: Replaying,
 ) -> ForensicResult<Pass> {
     let mut out = match recover {
         true => Some(BufWriter::new(File::create(
@@ -206,7 +207,7 @@ pub fn pass(
             let summary = match db {
                 Ok(db) => {
                     let (replayed, replay) =
-                        through_logs(&db, fs, path.as_path(), &name, dir, &mut history)?;
+                        through_logs(&db, fs, path.as_path(), &name, dir, &mut history, replaying)?;
                     // What recovery would leave is what is described.
                     let rows = replayed.as_ref().map_or(&db, |r| &r.db);
                     let found = coverage(rows);
@@ -280,6 +281,7 @@ fn through_logs(
     name: &str,
     dir: &Path,
     history: &mut Option<BufWriter<File>>,
+    replaying: Replaying,
 ) -> ForensicResult<(Option<Replayed>, Option<LogSummary>)> {
     let set = match logs_beside(db, fs, path) {
         Ok(Some(set)) => set,
@@ -296,7 +298,7 @@ fn through_logs(
         Some(out) => out,
         None => history.insert(BufWriter::new(File::create(dir.join("log-history.jsonl"))?)),
     };
-    let logs = read_logs(db, &set, Replaying::default());
+    let logs = read_logs(db, &set, replaying);
     let mut summary = LogSummary {
         stopped_at: logs.stopped_at.iter().map(|at| format!("{at:?}")).collect(),
         unread_logs: set.unread.clone(),
@@ -337,7 +339,10 @@ fn through_logs(
             })
         }
         Err(e) => {
-            summary.refused = Some(e.to_string());
+            summary.refused = Some(match e {
+                ReplayError::Budget => format!("{e}; raise it with --replay-budget"),
+                _ => e.to_string(),
+            });
             None
         }
     };

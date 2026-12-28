@@ -223,13 +223,14 @@ fn database_pass(
     sources: &TriageSources,
     opts: &RunOptions,
     dir: &Path,
-    recover: bool,
+    catalog: &Catalog,
 ) -> ForensicResult<remnants::Pass> {
     let pass = remnants::pass(
         sources,
         &context(opts, ProvenanceStore::new()),
         dir,
-        recover,
+        catalog.recover_deleted(),
+        catalog.replaying(),
     )?;
     if !pass.findings.is_empty() {
         let mut findings = OpenOptions::new()
@@ -797,7 +798,7 @@ fn run_serial(
         true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
         false => (None, 0),
     };
-    let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
+    let databases = database_pass(&sources, opts, dir, catalog)?;
     let unsearched = databases.findings.len() as u64;
     let registry_reads = hive_losses(source, dir)? + unrecovered;
     let left_out = lock.map_or(0, |l| refused_by_the_lock(l, result.errors.kept()));
@@ -1024,7 +1025,7 @@ fn run_parallel(
         true => recover_deleted(source, dir).map(|(n, failed)| (Some(n), failed))?,
         false => (None, 0),
     };
-    let databases = database_pass(&sources, opts, dir, catalog.recover_deleted())?;
+    let databases = database_pass(&sources, opts, dir, catalog)?;
     let unsearched = databases.findings.len() as u64;
     let registry_reads = hive_losses(source, dir)? + unrecovered;
     let losses = Losses {

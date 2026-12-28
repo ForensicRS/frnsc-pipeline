@@ -61,6 +61,9 @@ pub struct RunManifest {
     /// Set when the run carved deleted keys and values into `recovered.jsonl`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub recover_deleted: bool,
+    /// The replay budget of SRUM and UAL databases, when a run changed it: it shapes the output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay_budget_mib: Option<u32>,
     /// What the run skipped, lost or left unread (see [`Losses`]).
     pub losses: Losses,
     /// Every file written under the output directory, by relative path: `sha256:<hex>`.
@@ -109,6 +112,7 @@ impl RunManifest {
             losses: Losses::default(),
             max_registry_keys: catalog.max_registry_keys(),
             recover_deleted: catalog.recover_deleted(),
+            replay_budget_mib: catalog.replay_budget_mib(),
             outputs: hash_outputs(out_dir)?,
         })
     }
