@@ -62,12 +62,12 @@ enum Command {
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         max_registry_keys: Option<u32>,
         /// Also carve deleted registry keys and values from unallocated cells into
-        /// recovered.jsonl, and the remnants of SRUM, UAL, Windows Search and BITS databases into
-        /// recovered-records.jsonl, both beside (never inside) the timeline. Recorded in the
+        /// recovered.jsonl, and the remnants of SRUM, UAL, Windows Search, BITS and
+        /// Windows Update databases into recovered-records.jsonl, both beside (never inside) the timeline. Recorded in the
         /// manifest.
         #[arg(long)]
         recover_deleted: bool,
-        /// The most changed pages, in MiB, that replaying the transaction logs of a SRUM or UAL
+        /// The most changed pages, in MiB, that replaying the transaction logs of an ESE
         /// database holds (default 256). Past it the database is read as the file has it. Reading
         /// the logs for history holds up to about four times this. Recorded in the manifest.
         #[arg(long)]

@@ -152,6 +152,11 @@ impl Catalog {
             CatalogEntry::parser("frnsc-esedb", frnsc_esedb::webcache::WebCacheParserFactory::new()),
             CatalogEntry::parser("frnsc-esedb", frnsc_esedb::search::WindowsSearchParserFactory::new()),
             CatalogEntry::parser("frnsc-esedb", frnsc_esedb::bits::BitsParserFactory::new()),
+            CatalogEntry::parser("frnsc-esedb", frnsc_esedb::ntds::NtdsParserFactory::new()),
+            CatalogEntry::parser(
+                "frnsc-esedb",
+                frnsc_esedb::update_history::UpdateHistoryParserFactory::new(),
+            ),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::unix::utmp::UtmpParserFactory::new()),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::log::syslog::SyslogParserFactory::new()),
             CatalogEntry::parser("frnsc-linux", frnsc_linux::log::audit::AuditParserFactory::new()),
@@ -289,6 +294,11 @@ impl Catalog {
                 Arc::new(frnsc_esedb::search::WindowsSearchParserFactory::new().with_replay(replay))
             } else if *id == frnsc_esedb::bits::PARSER_ID {
                 Arc::new(frnsc_esedb::bits::BitsParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::ntds::PARSER_ID {
+                Arc::new(frnsc_esedb::ntds::NtdsParserFactory::new().with_replay(replay))
+            } else if *id == frnsc_esedb::update_history::PARSER_ID {
+                let parser = frnsc_esedb::update_history::UpdateHistoryParserFactory::new();
+                Arc::new(parser.with_replay(replay))
             } else {
                 continue;
             };

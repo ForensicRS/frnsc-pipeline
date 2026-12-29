@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `windows.ntds` and `windows.update_history`, from frnsc-esedb: Active Directory accounts,
+  groups, members and more from `ntds.dit`, and Windows Update's history. **The timeline of a
+  domain controller holds secrets:** password hashes as their encrypted bytes and BitLocker
+  recovery passwords. Treat the output as the database itself.
+- The log history, `summary.json`'s `databases` and `run --recover-deleted` also cover
+  Windows Update's database. Not `ntds.dit`: its raw rows carry password hashes.
 - `windows.webcache`, `windows.search` and `windows.bits`, from frnsc-esedb: Internet Explorer
   and legacy Edge history, cache and downloads; the Windows Search index; BITS jobs and transfers.
 - The log history, `summary.json`'s `databases` and `run --recover-deleted` also cover Windows

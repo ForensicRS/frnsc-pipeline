@@ -390,3 +390,35 @@ fn webcache_search_and_bits_databases_are_parsed_and_described() {
         .iter()
         .all(|d| d.error.is_none() && d.remnants.is_some()));
 }
+
+#[test]
+fn directory_and_update_databases_are_parsed_and_the_directory_stays_out_of_the_raw_files() {
+    use frnsc_esedb::fixtures::{ntds, update_history};
+    let dir = TempDir::new("ese-ntds");
+    let c = folder(
+        dir.path(),
+        &[
+            ("Windows/NTDS/ntds.dit".to_string(), ntds::sample().unwrap()),
+            (
+                "Windows/SoftwareDistribution/DataStore/DataStore.edb".to_string(),
+                update_history::sample().unwrap(),
+            ),
+        ],
+    );
+    let out = dir.path().join("out");
+    let catalog = Catalog::standard()
+        .with_deleted_recovery()
+        .with_replay_budget(64);
+    let summary = run_with(catalog, &c, &out, false);
+    let timeline = source_file(&out, &summary, "timeline.jsonl");
+    for field in ["ntds.record", "update_history.title"] {
+        assert!(timeline.contains(field), "{field}");
+    }
+    // The directory's raw rows carry password hashes.
+    let described: Vec<&str> = summary.sources[0]
+        .databases
+        .iter()
+        .map(|d| d.parser)
+        .collect();
+    assert_eq!(described, ["windows.update_history"]);
+}

@@ -180,8 +180,9 @@ pub fn pass(
     };
     // Created with the first database that has logs beside it.
     let mut history = None;
-    // WebCache is not here: these files hold raw rows, and its rows hold cookie values.
-    let kinds: [(&'static str, Locate); 4] = [
+    // WebCache and ntds.dit are not here: these files hold raw rows, and theirs hold cookie
+    // values and password hashes.
+    let kinds: [(&'static str, Locate); 5] = [
         (
             frnsc_esedb::srum::parser::PARSER_ID,
             frnsc_esedb::srum::locate_databases,
@@ -197,6 +198,10 @@ pub fn pass(
         (
             frnsc_esedb::bits::PARSER_ID,
             frnsc_esedb::bits::locate_databases,
+        ),
+        (
+            frnsc_esedb::update_history::PARSER_ID,
+            frnsc_esedb::update_history::locate_databases,
         ),
     ];
     for (parser, locate) in kinds {
